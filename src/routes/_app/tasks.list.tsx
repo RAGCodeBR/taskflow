@@ -239,19 +239,7 @@ function ListPage() {
       restrictToCurrentUserParticipation: isCollaborator,
       teamVisibilityWorkspaceId,
     });
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
-    const completedToday = tasks.filter((task) => {
-      if (task.status !== "done" && !task.completed_at) return false;
-      const completedAt = new Date(task.completed_at ?? task.updated_at);
-      return completedAt >= todayStart && completedAt <= todayEnd;
-    });
-    const r = [
-      ...taskMatches(tasks.filter((task) => task.status !== "done" && !task.completed_at), filters),
-      ...taskMatches(completedToday, { ...filters, date: "all" }),
-    ];
+    const r = taskMatches(tasks, filters);
     const getDueTimestamp = (task: Task) => {
       if (!task.due_date) return null;
       const dueDate = new Date(task.due_date);

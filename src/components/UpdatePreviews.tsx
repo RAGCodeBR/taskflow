@@ -1882,6 +1882,15 @@ function MobileTasksPushPreview() {
 }
 
 const UPDATE_PREVIEWS: Record<UpdatePreviewKind, () => ReactNode> = {
+  "task-list-completed-history": () => (
+    <div role="img" aria-label="Lista de tarefas concluídas em diferentes dias" className="space-y-2 rounded-lg border bg-card p-3 text-xs">
+      <div className="flex flex-wrap gap-2 font-medium"><span>Lista</span><span className="rounded bg-muted px-2">Período: Todas</span></div>
+      <p className="font-semibold">Concluídas</p>
+      {["Enviar proposta · Hoje", "Revisar relatório · Ontem", "Preparar apresentação · Semana passada"].map((label) => (
+        <div key={label} className="flex items-start gap-2 rounded border p-2"><CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-600" /><span className="min-w-0 break-words">{label}</span></div>
+      ))}
+    </div>
+  ),
   "mobile-tasks-push": MobileTasksPushPreview,
   "subtask-enter-next-row": SubtaskEnterNextRowPreview,
   "subtask-save-returns-to-task": SubtaskSaveReturnsToTaskPreview,

@@ -20,6 +20,19 @@ const task = (id: string, assignee_id: string | null = null) => ({
 });
 
 describe("applyTaskFilters: tarefas da pessoa", () => {
+  it("keeps older completed tasks with all periods while respecting client, assignee and access", () => {
+    const tasks = [
+      { ...task("recent", USER), client_id: "client-a", status: "done", completed_at: "2026-12-02T12:00:00Z" },
+      { ...task("older", USER), client_id: "client-a", status: "done", completed_at: "2026-11-30T12:00:00Z" },
+      { ...task("other-client", USER), client_id: "client-b", status: "done", completed_at: "2026-11-30T12:00:00Z" },
+      { ...task("other-person", OTHER), client_id: "client-a", status: "done", completed_at: "2026-11-30T12:00:00Z" },
+    ];
+    const filters = { client: "client-a", assignee: USER, date: "all" as const };
+    const access = { userId: USER, restrictToCurrentUserParticipation: true };
+    expect(applyTaskFilters(tasks, filters, access).map((item) => item.id)).toEqual(["recent", "older"]);
+    expect(applyTaskFilters(tasks, { ...filters, status: "completed" }, access).map((item) => item.id)).toEqual(["recent", "older"]);
+    expect(applyTaskFilters(tasks, { ...filters, date: "pending" }, access)).toEqual([]);
+  });
   it("shows one Marketing task under any linked client without duplicating it", () => {
     const tasks = [
       { ...task("shared"), client_id: "client-a", secondary_client_id: "client-b", additional_client_ids: ["client-b", "client-d", "client-e"] },

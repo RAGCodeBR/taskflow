@@ -5,6 +5,14 @@ import { APP_UPDATES } from "@/lib/app-updates";
 import { AppUpdatePreview } from "./UpdatePreviews";
 
 describe("release thumbnails", () => {
+  it("illustrates completed tasks across different days without real actions", () => {
+    const html = renderToStaticMarkup(createElement(AppUpdatePreview, { kind: "task-list-completed-history" }));
+    expect(html).toContain("Período: Todas");
+    expect(html).toContain("Ontem");
+    expect(html).toContain("Semana passada");
+    expect(html).not.toContain("<button");
+    expect(html).not.toContain("href=");
+  });
   it("illustrates the phone task list and + button, without push or real actions", () => {
     const html = renderToStaticMarkup(createElement(AppUpdatePreview, { kind: "mobile-tasks-push" }));
     expect(html).toContain("data-mobile-tasks-phone");

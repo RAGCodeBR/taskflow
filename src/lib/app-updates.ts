@@ -2,6 +2,7 @@ import { canManageMarketingAccess } from "./environment-access";
 
 export type UpdateWorkspace = "marketing" | "consultoria";
 export type UpdatePreviewKind =
+  | "task-list-completed-history"
   | "mobile-tasks-push"
   | "maintenance"
   | "subtask-enter-next-row"
@@ -86,6 +87,18 @@ export type AppUpdate = {
 // Keep newest first. The first visible entry determines the update notice and
 // acknowledgement key, so a release is registered once, not in several screens.
 export const APP_UPDATES: readonly AppUpdate[] = [
+  {
+    id: "historico-concluidas-lista-2026-12-02",
+    title: "Lista com todas as tarefas concluídas",
+    date: "2026-12-02",
+    preview: "task-list-completed-history",
+    audience: "all",
+    workspaces: ["marketing", "consultoria"],
+    details: [
+      "Na Lista de Minhas Tarefas, as concluídas em dias anteriores também aparecem. Período Todas permite consultar todo o histórico disponível para seu acesso.",
+      "Os filtros de cliente, responsável, período e status são respeitados tanto nas tarefas abertas quanto nas concluídas, no computador e no celular.",
+    ],
+  },
   {
     id: "tarefas-no-celular-2026-11-24",
     title: "Minhas Tarefas mais fácil no celular",
