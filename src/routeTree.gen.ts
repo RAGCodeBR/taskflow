@@ -15,6 +15,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AppAgendaRouteImport } from './routes/_app/agenda'
 import { Route as AppAmbientesRouteImport } from './routes/_app/ambientes'
 import { Route as AppClientsRouteImport } from './routes/_app/clients'
+import { Route as AppConexaoRouteImport } from './routes/_app/conexao'
 import { Route as AppConversationsRouteImport } from './routes/_app/conversations'
 import { Route as AppCrmRouteImport } from './routes/_app/crm'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
@@ -71,6 +72,11 @@ const AppAmbientesRoute = AppAmbientesRouteImport.update({
 const AppClientsRoute = AppClientsRouteImport.update({
   id: '/clients',
   path: '/clients',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppConexaoRoute = AppConexaoRouteImport.update({
+  id: '/conexao',
+  path: '/conexao',
   getParentRoute: () => AppRoute,
 } as any)
 const AppConversationsRoute = AppConversationsRouteImport.update({
@@ -221,6 +227,7 @@ export interface FileRoutesByFullPath {
   '/agenda': typeof AppAgendaRoute
   '/ambientes': typeof AppAmbientesRoute
   '/clients': typeof AppClientsRouteWithChildren
+  '/conexao': typeof AppConexaoRoute
   '/conversations': typeof AppConversationsRoute
   '/crm': typeof AppCrmRoute
   '/dashboard': typeof AppDashboardRoute
@@ -255,6 +262,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/agenda': typeof AppAgendaRoute
   '/ambientes': typeof AppAmbientesRoute
+  '/conexao': typeof AppConexaoRoute
   '/conversations': typeof AppConversationsRoute
   '/crm': typeof AppCrmRoute
   '/dashboard': typeof AppDashboardRoute
@@ -291,6 +299,7 @@ export interface FileRoutesById {
   '/_app/agenda': typeof AppAgendaRoute
   '/_app/ambientes': typeof AppAmbientesRoute
   '/_app/clients': typeof AppClientsRouteWithChildren
+  '/_app/conexao': typeof AppConexaoRoute
   '/_app/conversations': typeof AppConversationsRoute
   '/_app/crm': typeof AppCrmRoute
   '/_app/dashboard': typeof AppDashboardRoute
@@ -328,6 +337,7 @@ export interface FileRouteTypes {
     | '/agenda'
     | '/ambientes'
     | '/clients'
+    | '/conexao'
     | '/conversations'
     | '/crm'
     | '/dashboard'
@@ -362,6 +372,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/agenda'
     | '/ambientes'
+    | '/conexao'
     | '/conversations'
     | '/crm'
     | '/dashboard'
@@ -397,6 +408,7 @@ export interface FileRouteTypes {
     | '/_app/agenda'
     | '/_app/ambientes'
     | '/_app/clients'
+    | '/_app/conexao'
     | '/_app/conversations'
     | '/_app/crm'
     | '/_app/dashboard'
@@ -477,6 +489,13 @@ declare module '@tanstack/react-router' {
       path: '/clients'
       fullPath: '/clients'
       preLoaderRoute: typeof AppClientsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/conexao': {
+      id: '/_app/conexao'
+      path: '/conexao'
+      fullPath: '/conexao'
+      preLoaderRoute: typeof AppConexaoRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/conversations': {
@@ -720,6 +739,7 @@ interface AppRouteChildren {
   AppAgendaRoute: typeof AppAgendaRoute
   AppAmbientesRoute: typeof AppAmbientesRoute
   AppClientsRoute: typeof AppClientsRouteWithChildren
+  AppConexaoRoute: typeof AppConexaoRoute
   AppConversationsRoute: typeof AppConversationsRoute
   AppCrmRoute: typeof AppCrmRoute
   AppDashboardRoute: typeof AppDashboardRoute
@@ -743,6 +763,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAgendaRoute: AppAgendaRoute,
   AppAmbientesRoute: AppAmbientesRoute,
   AppClientsRoute: AppClientsRouteWithChildren,
+  AppConexaoRoute: AppConexaoRoute,
   AppConversationsRoute: AppConversationsRoute,
   AppCrmRoute: AppCrmRoute,
   AppDashboardRoute: AppDashboardRoute,

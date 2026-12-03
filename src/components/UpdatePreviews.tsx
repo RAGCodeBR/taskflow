@@ -1882,6 +1882,21 @@ function MobileTasksPushPreview() {
 }
 
 const UPDATE_PREVIEWS: Record<UpdatePreviewKind, () => ReactNode> = {
+  "client-connection": () => <PreviewGrid label="Prévia da Conexão por cliente na Consultoria">
+    <div className="rounded-xl border bg-background p-3 text-xs">
+      <p className="font-semibold">Conexão · Consultoria</p>
+      <p className="mt-1 text-[10px] text-muted-foreground">Enter envia · Shift + Enter quebra a linha</p>
+      <p className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-primary">CE</span>Foto do cadastro ou iniciais do cliente</p>
+      <div className="mt-2 flex items-center gap-2 rounded-lg bg-muted p-2 text-[10px]"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-background">PE</span><span>Pessoa Exemplo · Mensagem recebida</span></div>
+      <p className="ml-auto mt-1 w-fit rounded-lg bg-primary/10 p-2 text-[10px]">Sua mensagem · 10:30</p>
+      <div className="ml-auto mt-2 w-fit rounded-xl bg-primary p-3 text-[10px] text-primary-foreground"><p className="mb-1 opacity-75">03/12 10:30</p><p>Vamos alinhar as entregas?</p><p className="mt-2 text-right opacity-75">Enviada</p></div>
+      <p className="mt-2 rounded-lg bg-muted p-2 text-[10px]">Última visita dos participantes · Responder · Editar · Anexar · Áudio · Emojis</p>
+      <div className="mt-3 grid grid-cols-[1fr_2fr] gap-3">
+        <div><p className="rounded-md bg-primary/10 p-2 text-primary">Cliente Exemplo <span className="block text-[10px]">2 demandas abertas · 1 não lida</span></p></div>
+        <div><p className="border-b pb-2 font-medium">Demandas · Conversa</p><div className="mt-2 flex gap-2"><span className="flex-1 rounded-md border p-2 text-muted-foreground">Buscar demanda…</span><span className="rounded-md border p-2">Filtros</span></div><p className="mt-2">Revisar planejamento · Em aberto</p><p className="mt-3 rounded-lg bg-muted p-2">Equipe: vamos alinhar as próximas entregas?<span className="mt-1 block text-[10px]">Anexo: planejamento.pdf</span></p><div className="mt-2 flex justify-between"><span className="rounded-md border px-2 py-1">Anexar</span><span className="rounded-md bg-primary px-2 py-1 text-primary-foreground">Enviar</span></div></div>
+      </div>
+    </div>
+  </PreviewGrid>,
   "task-list-completed-history": () => (
     <div role="img" aria-label="Lista de tarefas concluídas em diferentes dias" className="space-y-2 rounded-lg border bg-card p-3 text-xs">
       <div className="flex flex-wrap gap-2 font-medium"><span>Lista</span><span className="rounded bg-muted px-2">Período: Todas</span></div>

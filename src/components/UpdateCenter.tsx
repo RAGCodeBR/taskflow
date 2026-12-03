@@ -37,6 +37,7 @@ let updateInstallationRunning = false;
 
 function hasOpenEditor() {
   const visible = (element: Element) => element.getClientRects().length > 0;
+  if (document.querySelector('[data-unsaved-conversation="true"]')) return true;
   return [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], textarea, [contenteditable="true"], [contenteditable=""]')].some(visible) ||
     Boolean(document.activeElement?.matches("input, textarea, select, [contenteditable]"));
 }

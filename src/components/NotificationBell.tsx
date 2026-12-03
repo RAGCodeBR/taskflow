@@ -15,6 +15,7 @@ interface Notification {
   id: string;
   user_id: string;
   task_id: string | null;
+  connection_client_id?: string | null;
   recurring_meeting_occurrence_id?: string | null;
   recurring_meeting_occurrences?: { workspace_id: string } | null;
   type: string;
@@ -60,8 +61,9 @@ export function NotificationBell({ mobile = false }: { mobile?: boolean } = {}) 
     if (error || !data || version !== generation.current) return;
     const next = ((data ?? []) as Notification[]).filter(
       (notification) =>
-        notification.type !== "recurring_meeting_reminder" ||
-        notification.recurring_meeting_occurrences?.workspace_id === activeWorkspace?.id,
+        (!notification.connection_client_id || activeWorkspace?.slug === "consultoria") &&
+        (notification.type !== "recurring_meeting_reminder" ||
+        notification.recurring_meeting_occurrences?.workspace_id === activeWorkspace?.id),
     );
     setItems(next);
   };
@@ -135,6 +137,10 @@ export function NotificationBell({ mobile = false }: { mobile?: boolean } = {}) 
   const openNotification = async (n: Notification) => {
     if (!n.is_read) await markRead(n.id);
     setOpen(false);
+    if (n.connection_client_id) {
+      navigate({ to: "/conexao", search: { client: n.connection_client_id } });
+      return;
+    }
     if (n.type === "recurring_meeting_reminder" && n.recurring_meeting_occurrence_id) {
       navigate({ to: "/meetings", search: { meeting: n.recurring_meeting_occurrence_id } });
       return;

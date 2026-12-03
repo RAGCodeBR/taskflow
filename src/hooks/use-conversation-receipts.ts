@@ -10,6 +10,7 @@ export interface ConversationParticipant {
   avatarUrl: string | null;
   /** Última vez que essa pessoa abriu a conversa — null se nunca abriu. */
   lastReadAt: string | null;
+  lastSeenAt?: string | null;
 }
 
 /**

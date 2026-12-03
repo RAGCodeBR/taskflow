@@ -2,6 +2,7 @@ import { canManageMarketingAccess } from "./environment-access";
 
 export type UpdateWorkspace = "marketing" | "consultoria";
 export type UpdatePreviewKind =
+  | "client-connection"
   | "task-list-completed-history"
   | "mobile-tasks-push"
   | "maintenance"
@@ -87,6 +88,24 @@ export type AppUpdate = {
 // Keep newest first. The first visible entry determines the update notice and
 // acknowledgement key, so a release is registered once, not in several screens.
 export const APP_UPDATES: readonly AppUpdate[] = [
+  {
+    id: "conexao-clientes-consultoria-2026-12-03",
+    title: "Conexão: demandas e conversa por cliente",
+    date: "2026-12-03",
+    preview: "client-connection",
+    audience: "all",
+    workspaces: ["consultoria"],
+    details: [
+      "Selecione um cliente para consultar suas demandas e conversar com a equipe em uma conversa geral interna, com menções, anexos e mensagens não lidas.",
+      "As tarefas existentes mantêm suas permissões. Nova tarefa já preenche o cliente selecionado. Clientes inativos ficam disponíveis para consulta do histórico.",
+      "Disponível inicialmente na Consultoria para a equipe com acesso a Clientes.",
+      "Busca sempre visível, filtros recolhíveis e botões alinhados. No celular, os prazos ficam nos detalhes da demanda e a conversa tem controles maiores para toque.",
+      "Na conversa da Conexão, Enter envia a mensagem e Shift + Enter permite escrever uma nova linha.",
+      "As fotos do cadastro aparecem na lista e no cabeçalho do cliente. Clientes sem foto continuam identificados pelas iniciais.",
+      "Suas mensagens dispensam seu nome; as recebidas mostram nome e foto do autor, ou suas iniciais quando não houver foto.",
+      "A conversa do cliente usa o painel das tarefas: responder citando, editar e excluir mensagens, emojis, áudio de até um minuto, prévia de anexos, menções e confirmação de leitura com a última visita dos participantes.",
+    ],
+  },
   {
     id: "historico-concluidas-lista-2026-12-02",
     title: "Lista com todas as tarefas concluídas",

@@ -25,6 +25,7 @@ import {
   Layers3,
   Handshake,
   ContactRound,
+  Network,
 } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { NotificationBell } from "@/components/NotificationBell";
@@ -73,6 +74,7 @@ const allNav: readonly NavItem[] = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/tasks", label: "Minhas Tarefas", icon: ListChecks },
   { to: "/conversations", label: "Conversas", icon: MessagesSquare },
+  { to: "/conexao", label: "Conexão", icon: Network },
   { to: "/obligations", label: "Obrigações", icon: CalendarCog },
   { to: "/meetings", label: "Reuniões", icon: Handshake },
   { to: "/clients", label: "Clientes", icon: Building2 },
@@ -92,6 +94,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     user,
     signOut,
     isAdmin,
+    isClient,
     hasPermission,
     workspaces,
     activeWorkspace,
@@ -114,6 +117,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       "/dashboard": "dashboard",
       "/tasks": "tasks",
       "/conversations": "conversations",
+      "/conexao": "clients",
       "/obligations": "obligations",
       "/meetings": "meetings",
       "/import-ata": "import_ata",
@@ -127,11 +131,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       "/settings": "settings",
     };
     return allNav.filter((item) => {
+      if (item.to === "/conexao") return activeWorkspace?.slug === "consultoria" && !isClient && hasPermission("clients");
       if (item.to === "/portal") return canAccessDeliveries || canAccessFinance;
       if (item.to === "/meetings" && hasInvitedMeeting) return true;
       return (!item.adminOnly || isAdmin) && hasPermission(accessByPath[item.to]);
     });
-  }, [canAccessDeliveries, canAccessFinance, hasInvitedMeeting, isAdmin, hasPermission]);
+  }, [canAccessDeliveries, canAccessFinance, hasInvitedMeeting, isAdmin, isClient, hasPermission, activeWorkspace?.slug]);
 
   const { theme, toggle } = useTheme();
   const [sidebarOpen, setSidebarOpen] = useState(() => {

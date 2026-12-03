@@ -403,7 +403,11 @@ export function OfflineSyncManager() {
         }
       }
       if (synced > 0) {
+        if (operations.some(operation => String(operation.payload.table ?? "").startsWith("client_connection_"))) window.dispatchEvent(new Event("taskflow:client-connection-synced"));
         await Promise.all([
+          ...(operations.some(operation => String(operation.payload.table ?? "").startsWith("client_connection_"))
+            ? [queryClient.invalidateQueries({ queryKey: ["client-connection"] }), queryClient.invalidateQueries({ queryKey: ["client-connection-panel"] }), queryClient.invalidateQueries({ queryKey: ["client-connection-participants"] })]
+            : []),
           ...(operations.some(operation => operation.payload.table === "client_references" || operation.payload.table === "client_reference_topics")
             ? [queryClient.invalidateQueries({ queryKey: ["client_references"] }), queryClient.invalidateQueries({ queryKey: ["client_reference_topics"] })]
             : []),

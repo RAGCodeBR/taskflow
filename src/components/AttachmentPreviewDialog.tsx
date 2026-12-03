@@ -20,7 +20,7 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   attachment: PreviewableAttachment | null;
-  bucket?: "task-attachments" | "meeting-artifacts";
+  bucket?: "task-attachments" | "meeting-artifacts" | "client-connections";
 }
 
 interface SpreadsheetSheet {

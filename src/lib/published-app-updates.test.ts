@@ -45,6 +45,7 @@ describe("independent published release catalogue", () => {
       id: "future",
       date: APP_UPDATES[0].date,
       audience: "admin" as const,
+      workspaces: ["marketing"] as const,
     };
     expect(
       newerPublishedAppUpdate(

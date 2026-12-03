@@ -11,7 +11,8 @@ import { isTaskAttachmentTooLarge, MAX_TASK_ATTACHMENT_LABEL } from "@/lib/attac
 interface CommentAttachment {
   id: string;
   comment_id: string;
-  task_id: string;
+  task_id?: string;
+  client_id?: string;
   file_name: string;
   storage_path: string;
   mime_type: string | null;
@@ -25,14 +26,20 @@ function stop(e: { stopPropagation: () => void }) {
 
 export function CommentAttachments({
   taskId,
+  clientId,
+  revision = 0,
   commentId,
   readOnly = false,
 }: {
   taskId: string;
+  clientId?: string;
+  revision?: number;
   commentId: string;
   readOnly?: boolean;
 }) {
   const { user } = useAuth();
+  const bucket = clientId ? "client-connections" : "task-attachments";
+  const table = clientId ? "client_connection_attachments" : "comment_attachments";
   const inputRef = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<CommentAttachment[]>([]);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
@@ -43,9 +50,10 @@ export function CommentAttachments({
     let cancelled = false;
     (async () => {
       const { data } = await supabase
-        .from("comment_attachments")
+        .from(table as "comment_attachments")
         .select("*")
         .eq("comment_id", commentId)
+        .or("mime_type.is.null,mime_type.not.like.audio/%")
         .order("created_at", { ascending: true });
       if (cancelled) return;
       const list = (data ?? []) as CommentAttachment[];
@@ -56,7 +64,7 @@ export function CommentAttachments({
           .filter((a) => a.mime_type?.startsWith("image/"))
           .map(async (a) => {
             const { data: signed } = await supabase.storage
-              .from("task-attachments")
+              .from(bucket)
               .createSignedUrl(a.storage_path, 3600);
             if (signed) next[a.id] = signed.signedUrl;
           }),
@@ -66,7 +74,7 @@ export function CommentAttachments({
     return () => {
       cancelled = true;
     };
-  }, [commentId]);
+  }, [commentId, bucket, table, revision]);
 
   const upload = async (files: FileList | null) => {
     if (readOnly || !user || !files || files.length === 0) return;
@@ -86,13 +94,15 @@ export function CommentAttachments({
             .replace(/[^a-zA-Z0-9._-]+/g, "_")
             .replace(/_+/g, "_")
             .slice(-120) || "arquivo";
-        const path = `${taskId}/comments/${commentId}/${Date.now()}-${safe}`;
+        const path = clientId
+          ? `${clientId}/${user.id}/${crypto.randomUUID()}/${safe}`
+          : `${taskId}/comments/${commentId}/${Date.now()}-${safe}`;
         const contentType = file.type || "application/octet-stream";
         if (isOffline()) {
           const att: CommentAttachment = {
             id: crypto.randomUUID(),
             comment_id: commentId,
-            task_id: taskId,
+            ...(clientId ? { client_id: clientId } : { task_id: taskId }),
             file_name: file.name,
             storage_path: path,
             mime_type: contentType,
@@ -105,27 +115,29 @@ export function CommentAttachments({
             action: "create",
             entityId: att.id,
             payload: {
-              table: "comment_attachments",
-              bucket: "task-attachments",
+              table,
+              bucket,
               blob: file,
-              attachment: { ...att, uploaded_by: user.id },
+              attachment: clientId
+                ? { ...att, task_id: undefined, client_id: clientId, uploaded_by: user.id }
+                : { ...att, uploaded_by: user.id },
             },
           });
           setItems((current) => [...current, att]);
           continue;
         }
         const { error: upErr } = await supabase.storage
-          .from("task-attachments")
+          .from(bucket)
           .upload(path, file, { contentType, upsert: false });
         if (upErr) {
           toast.error(upErr.message);
           continue;
         }
         const { data, error } = await supabase
-          .from("comment_attachments")
+          .from(table as "comment_attachments")
           .insert({
             comment_id: commentId,
-            task_id: taskId,
+            ...(clientId ? { client_id: clientId } : { task_id: taskId }),
             file_name: file.name,
             storage_path: path,
             mime_type: contentType,
@@ -142,7 +154,7 @@ export function CommentAttachments({
         setItems((c) => [...c, att]);
         if (att.mime_type?.startsWith("image/")) {
           const { data: signed } = await supabase.storage
-            .from("task-attachments")
+            .from(bucket)
             .createSignedUrl(att.storage_path, 3600);
           if (signed) setThumbs((c) => ({ ...c, [att.id]: signed.signedUrl }));
         }
@@ -161,16 +173,21 @@ export function CommentAttachments({
         entity: "record",
         action: "delete",
         entityId: a.id,
-        payload: { table: "comment_attachments" },
+        payload: { table },
       });
       setItems((current) => current.filter((item) => item.id !== a.id));
       return;
     }
-    await supabase.storage.from("task-attachments").remove([a.storage_path]);
-    await supabase.from("comment_attachments").delete().eq("id", a.id);
+    const { error } = await supabase
+      .from(table as "comment_attachments")
+      .delete()
+      .eq("id", a.id);
+    if (error) return toast.error(error.message);
+    await supabase.storage.from(bucket).remove([a.storage_path]);
     setItems((c) => c.filter((x) => x.id !== a.id));
   };
 
+  if (clientId && items.length === 0) return null;
   return (
     <FileDropZone
       onFiles={(files) => void upload(files)}
@@ -270,6 +287,7 @@ export function CommentAttachments({
 
       {preview ? (
         <AttachmentPreviewDialog
+          bucket={bucket}
           attachment={{
             file_name: preview.file_name,
             storage_path: preview.storage_path,

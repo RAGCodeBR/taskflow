@@ -16,6 +16,7 @@ const ROUTE_PERMISSIONS: ReadonlyArray<readonly [prefix: string, anyOf: readonly
   ["/dashboard", ["dashboard"]],
   ["/tasks", ["tasks"]],
   ["/conversations", ["conversations"]],
+  ["/conexao", ["clients"]],
   ["/obligations", ["obligations"]],
   ["/clients", ["clients"]],
   ["/client-report", ["clients"]],
