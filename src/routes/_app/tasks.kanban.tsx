@@ -1,3 +1,4 @@
+import { TaskReadNotice } from "@/components/TaskReadNotice";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   useEffect,
@@ -109,7 +110,7 @@ import { CardFieldsPopover } from "@/components/CardFieldsPopover";
 import { useBoardPreferences, useUpdateBoardPreferences } from "@/hooks/use-board-preferences";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { matchDateFilter, normalizeTasksWithOpenSubtasks, type DateFilter } from "@/lib/task-utils";
+import { matchingSubtaskParentIds, normalizeTasksWithOpenSubtasks } from "@/lib/task-utils";
 import { isTaskFromAnotherWorkspace, splitTasksByWorkspace } from "@/lib/workspace-tasks";
 import { updateTaskWithOfflineSupport } from "@/lib/offline-task-mutations";
 import { enqueueOfflineOperation, isOffline } from "@/lib/offline-sync";
@@ -398,7 +399,8 @@ function KanbanPage() {
   // ambiente ativo exibido no topo. Os dados auxiliares acompanham a escolha,
   // para que colunas, status e clientes sejam os do quadro visualizado.
   const viewedWorkspaceId = filters.workspace;
-  const { data: tasks = [], pendingTaskIds } = useBoardTasks(viewedWorkspaceId);
+  const taskQuery = useBoardTasks(viewedWorkspaceId);
+  const { data: tasks = [], pendingTaskIds } = taskQuery;
   const { data: rawColumns = [] } = useColumns(viewedWorkspaceId);
   const { data: userColOrder = [] } = useUserColumnOrder();
   const { data: userTaskOrder = [] } = useUserTaskOrder();
@@ -406,7 +408,8 @@ function KanbanPage() {
   const { data: profiles = [] } = useProfiles();
   const { data: tags = [] } = useTaskTags(viewedWorkspaceId);
   const { data: statuses = [] } = useTaskStatuses(viewedWorkspaceId);
-  const { data: collaborators = [] } = useTaskCollaborators();
+  const collaboratorQuery = useTaskCollaborators();
+  const { data: collaborators = [] } = collaboratorQuery;
   const collaboratorTaskIds = useMemo(
     () =>
       new Set(
@@ -419,7 +422,8 @@ function KanbanPage() {
   const { data: boardPrefs } = useBoardPreferences();
   const { pins } = usePersonalTaskPins();
   const pinnedIds = useMemo(() => new Set(pins.filter(pin => pin.is_pinned).map(pin => pin.task_id)), [pins]);
-  const { data: allSubtasks = [] } = useSubtasks();
+  const subtaskQuery = useSubtasks();
+  const { data: allSubtasks = [] } = subtaskQuery;
   const updatePrefs = useUpdateBoardPreferences();
   const orientation = boardPrefs?.kanban_orientation ?? "vertical";
   const minimalCardsStorageKey = `kanban-minimal-cards:${user?.id ?? "anonymous"}`;
@@ -458,24 +462,10 @@ function KanbanPage() {
   );
 
 
-  const subtaskDateFilterTaskIds = useMemo(() => {
-    const dateFilter = filters.date;
-    if (!dateFilter || dateFilter === "all") return new Set<string>();
-    return new Set(
-      (allSubtasks as any[])
-        .filter((subtask) =>
-          matchDateFilter(
-            {
-              due_date: subtask.due_date,
-              status: subtask.done ? "done" : null,
-              completed_at: subtask.completed_at,
-            },
-            dateFilter as DateFilter,
-          ),
-        )
-        .map((subtask) => subtask.task_id),
-    );
-  }, [allSubtasks, filters.date]);
+  const subtaskDateFilterTaskIds = useMemo(
+    () => matchingSubtaskParentIds(allSubtasks, filters.date),
+    [allSubtasks, filters.date],
+  );
 
   // Apply per-user column ordering (fallback to global position)
   const columns = useMemo(() => {
@@ -1314,6 +1304,7 @@ function KanbanPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      <TaskReadNotice queries={[taskQuery, subtaskQuery, collaboratorQuery]} />
       <header className="shrink-0 border-b bg-background px-4 py-2 sm:px-6">
         <div className="flex flex-col items-start gap-3 xl:flex-row xl:flex-wrap xl:items-center xl:gap-2">
           <div className="order-2 grid w-full min-w-0 grid-cols-1 gap-2 min-[380px]:grid-cols-2 xl:ml-auto xl:flex xl:w-auto xl:flex-wrap xl:items-center xl:justify-end">

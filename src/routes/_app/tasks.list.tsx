@@ -1,3 +1,4 @@
+import { TaskReadNotice } from "@/components/TaskReadNotice";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
@@ -31,7 +32,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { priorityColors, priorityLabels, dueUrgencyState, dueUrgencyTextClass } from "@/lib/task-utils";
-import { matchDateFilter, type DateFilter } from "@/lib/task-utils";
+import { matchingSubtaskParentIds, normalizeTasksWithOpenSubtasks } from "@/lib/task-utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -66,7 +67,8 @@ function ListPage() {
         : {},
   );
   const viewedWorkspaceId = filters.workspace;
-  const { data: tasks = [], pendingTaskIds } = useBoardTasks(viewedWorkspaceId);
+  const taskQuery = useBoardTasks(viewedWorkspaceId);
+  const { data: tasks = [], pendingTaskIds } = taskQuery;
   const sharedTask = useQuery({
     queryKey: ["shared-task-link", user?.id, activeWorkspace?.id, search.task],
     enabled: !!user?.id && !!search.task,
@@ -80,9 +82,11 @@ function ListPage() {
   const { data: clients = [] } = useClients(viewedWorkspaceId);
   const { data: columns = [] } = useColumns(viewedWorkspaceId);
   const { data: profiles = [] } = useProfiles();
-  const { data: subtasks = [] } = useSubtasks();
+  const subtaskQuery = useSubtasks();
+  const { data: subtasks = [] } = subtaskQuery;
   const { data: statuses = [] } = useTaskStatuses(viewedWorkspaceId);
-  const { data: collaborators = [] } = useTaskCollaborators();
+  const collaboratorQuery = useTaskCollaborators();
+  const { data: collaborators = [] } = collaboratorQuery;
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const didApplyDefaultAssignee = useRef(false);
@@ -173,24 +177,10 @@ function ListPage() {
     [subtasks],
   );
 
-  const subtaskDateFilterTaskIds = useMemo(() => {
-    const dateFilter = filters.date;
-    if (!dateFilter || dateFilter === "all") return new Set<string>();
-    return new Set(
-      (subtasks as any[])
-        .filter((subtask) =>
-          matchDateFilter(
-            {
-              due_date: subtask.due_date,
-              status: subtask.done ? "done" : null,
-              completed_at: subtask.completed_at,
-            },
-            dateFilter as DateFilter,
-          ),
-        )
-        .map((subtask) => subtask.task_id),
-    );
-  }, [subtasks, filters.date]);
+  const subtaskDateFilterTaskIds = useMemo(
+    () => matchingSubtaskParentIds(subtasks, filters.date),
+    [subtasks, filters.date],
+  );
 
   const collaboratorTaskIds = useMemo(
     () => new Set(collaborators.filter((collaborator) => collaborator.collaborator_id === user?.id).map((collaborator) => collaborator.task_id)),
@@ -239,7 +229,9 @@ function ListPage() {
       restrictToCurrentUserParticipation: isCollaborator,
       teamVisibilityWorkspaceId,
     });
-    const r = taskMatches(tasks, filters);
+    const openParents = new Set(subtasks.filter((subtask) => !subtask.done).map((subtask) => subtask.task_id));
+    const openStatus = statuses.find((status) => !status.is_completed);
+    const r = taskMatches(normalizeTasksWithOpenSubtasks(tasks, openParents, openStatus?.id), filters);
     const getDueTimestamp = (task: Task) => {
       if (!task.due_date) return null;
       const dueDate = new Date(task.due_date);
@@ -269,7 +261,7 @@ function ListPage() {
       const dueDateDifference = aDueTimestamp - bDueTimestamp;
       return dueDateSortDirection === "asc" ? dueDateDifference : -dueDateDifference;
     });
-  }, [tasks, filters, user?.id, isCollaborator, teamVisibilityWorkspaceId, subtaskAssigneeTaskIds, collaboratorTaskIds, subtaskAssigneeTaskIdsByUser, subtaskDateFilterTaskIds, dueDateSortDirection, pinnedIds]);
+  }, [tasks, subtasks, statuses, filters, user?.id, isCollaborator, teamVisibilityWorkspaceId, subtaskAssigneeTaskIds, collaboratorTaskIds, subtaskAssigneeTaskIdsByUser, subtaskDateFilterTaskIds, dueDateSortDirection, pinnedIds]);
 
   const completedParts = useMemo(() => {
     if (!user?.id) return [];
@@ -380,6 +372,7 @@ function ListPage() {
 
   return (
     <div className="space-y-3 p-4 sm:p-4">
+      <TaskReadNotice queries={[taskQuery, subtaskQuery, collaboratorQuery]} />
       {search.task && sharedTask.isPending && <p role="status" className="text-sm text-muted-foreground">Abrindo tarefa compartilhada…</p>}
       {search.task && sharedTask.isError && <div role="alert" className="flex items-center gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Não foi possível consultar esta tarefa agora.<Button type="button" size="sm" variant="outline" onClick={() => void sharedTask.refetch()}>Tentar novamente</Button></div>}
       {search.task && sharedTask.isSuccess && !sharedTask.data && <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Esta tarefa não foi encontrada ou você não tem acesso a ela.</p>}

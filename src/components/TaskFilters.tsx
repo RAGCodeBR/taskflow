@@ -23,7 +23,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useAssignableProfiles, useClients, useColumns } from "@/hooks/use-data";
 import { useAuth } from "@/hooks/use-auth";
 
-import { dateFilterLabels, matchDateFilter, type DateFilter } from "@/lib/task-utils";
+import { dateFilterLabels, filtersSubtaskDeadline, matchDateFilter, type DateFilter } from "@/lib/task-utils";
 import { taskClientIds } from "@/lib/task-clients";
 
 export type TaskScope = "all" | "mine" | "created";
@@ -575,15 +575,7 @@ export function applyTaskFilters<
     if (f.scope === "created" && (!uid || t.created_by !== uid)) return false;
 
     if (f.date && f.date !== "all" && !matchDateFilter(t, f.date)) {
-      const supportsSubtaskDueDates = [
-        "today",
-        "due_today",
-        "tomorrow",
-        "this_week",
-        "this_month",
-        "overdue",
-      ].includes(f.date);
-      if (!supportsSubtaskDueDates || !opts?.subtaskDateFilterTaskIds?.has(t.id)) return false;
+      if (!filtersSubtaskDeadline(f.date) || !opts?.subtaskDateFilterTaskIds?.has(t.id)) return false;
     }
     if (clientIds && !clientIds.some((id) => taskClientIds(t).includes(id))) return false;
     if (f.assignee === UNASSIGNED_FILTER) {

@@ -1,3 +1,4 @@
+import { persistCommentMentions } from "@/lib/comment-mentions";
 import { useCallback, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -146,6 +147,9 @@ async function syncOperation(client: SyncClient, operation: OfflineOperation) {
   }
 
   if (operation.entity === "comment") {
+    const mentionedIds = Array.isArray(operation.payload.mentionedIds)
+      ? operation.payload.mentionedIds.filter((id): id is string => typeof id === "string" && id !== operation.userId)
+      : [];
     if (operation.action === "create") {
       const comment = operation.payload.comment as Record<string, unknown>;
       const { error: commentError } = await (client.from("comments") as any).upsert(comment, {
@@ -153,6 +157,7 @@ async function syncOperation(client: SyncClient, operation: OfflineOperation) {
         ignoreDuplicates: true,
       });
       if (commentError) throw commentError;
+      await persistCommentMentions(client, operation.entityId, mentionedIds);
       const audio = operation.payload.audio as
         | { blob: Blob; extension: string; contentType: string; fileName: string }
         | undefined;
@@ -177,10 +182,12 @@ async function syncOperation(client: SyncClient, operation: OfflineOperation) {
       return false;
     }
     if (operation.action === "update") {
-      const { error } = await (client.from("comments") as any)
-        .update(operation.payload.patch)
-        .eq("id", operation.entityId);
-      if (error) throw error;
+      if (operation.payload.patch) {
+        const { error } = await (client.from("comments") as any).update(operation.payload.patch)
+          .eq("id", operation.entityId).select("id").single();
+        if (error) throw error;
+      }
+      await persistCommentMentions(client, operation.entityId, mentionedIds);
       return false;
     }
     const { error } = await client.from("comments").delete().eq("id", operation.entityId);

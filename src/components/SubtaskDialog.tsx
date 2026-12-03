@@ -1,3 +1,4 @@
+import { subtaskEditPatch, type SubtaskFields } from "@/lib/subtask-edit";
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { Download, FileText, Loader2, Paperclip, Save, X } from "lucide-react";
 import { toast } from "sonner";
@@ -148,6 +149,7 @@ export function SubtaskDialog({
   const [pendingPrints, setPendingPrints] = useState<PendingPrint[]>([]);
   const [draggingImages, setDraggingImages] = useState(false);
   const dragDepthRef = useRef(0);
+  const submittedFieldsRef = useRef<SubtaskFields | null>(null);
   const savedSubtaskRef = useRef<EditableSubtask | null>(null);
   const pendingPrintsRef = useRef<PendingPrint[]>([]);
   const uploadedPrintsRef = useRef<Record<string, string>>({});
@@ -187,6 +189,7 @@ export function SubtaskDialog({
     dragDepthRef.current = 0;
     setDraggingImages(false);
     savedSubtaskRef.current = subtask ?? null;
+    submittedFieldsRef.current = subtask ?? null;
     initialFormValuesRef.current = {
       title: subtask?.title ?? defaultTitle,
       dueDate: toDateInputValue(subtask?.due_date) || defaultDueDate,
@@ -389,36 +392,36 @@ export function SubtaskDialog({
     setSaving(true);
     try {
       const existing = savedSubtaskRef.current;
+      const patch = submittedFieldsRef.current ? subtaskEditPatch(submittedFieldsRef.current, payload) : payload;
+      const hasChanges = Object.keys(patch).length > 0;
       const recordDueDateChange = Boolean(
-        subtask && dueDateChanged && user && existing?.due_date !== payload.due_date,
+        subtask && dueDateChanged && user && patch.due_date !== undefined && existing?.due_date !== payload.due_date,
       );
       let saved: EditableSubtask;
       if (user && isOffline()) {
         saved = existing
-          ? { ...existing, ...payload }
+          ? { ...existing, ...patch }
           : { id: crypto.randomUUID(), ...payload, position, completed_at: null };
-        await enqueueOfflineOperation({
+        if (!existing || hasChanges) await enqueueOfflineOperation({
           userId: user.id,
           entity: "subtask",
           action: existing ? "update" : "create",
           entityId: saved.id,
-          payload: existing ? { patch: payload } : { subtask: { ...saved, task_id: taskId }, workspaceId: activeWorkspace?.id },
+          payload: existing ? { patch } : { subtask: { ...saved, task_id: taskId }, workspaceId: activeWorkspace?.id },
         });
       } else {
+        const table = supabase.from("subtasks");
+        const fields = "id, title, done, position, due_date, assignee_id, notes, completed_at";
         const request = existing
-          ? (supabase.from("subtasks") as any)
-              .update(payload)
-              .eq("id", existing.id)
-              .select("id, title, done, position, due_date, assignee_id, notes, completed_at")
-              .single()
-          : (supabase.from("subtasks") as any)
-              .insert({ ...payload, task_id: taskId, position })
-              .select("id, title, done, position, due_date, assignee_id, notes, completed_at")
-              .single();
-        const { data, error } = await request;
+          ? hasChanges
+            ? table.update(patch).eq("id", existing.id).select(fields)
+            : table.select(fields).eq("id", existing.id)
+          : table.insert({ ...payload, task_id: taskId, position }).select(fields);
+        const { data, error } = await request.single();
         if (error) throw error;
         saved = data as EditableSubtask;
       }
+      submittedFieldsRef.current = payload;
       savedSubtaskRef.current = saved;
       onSaved(saved);
       if (recordDueDateChange && subtask && user && !isOffline()) {
@@ -449,13 +452,14 @@ export function SubtaskDialog({
             if (user && isOffline()) {
               await enqueueOfflineOperation({ userId: user.id, entity: "subtask", action: "update", entityId: saved.id, payload: { patch: { notes: storedNotes } } });
             } else {
-              const { error } = await supabase.from("subtasks").update({ notes: storedNotes }).eq("id", saved.id);
+              const { error } = await supabase.from("subtasks").update({ notes: storedNotes }).eq("id", saved.id).select("id").single();
               if (error) throw error;
             }
             resolvedNotes = nextNotes;
             storedPrintPreviewsRef.current.set(attachmentId, print.previewUrl);
             setNotes(nextNotes);
             saved = { ...saved, notes: storedNotes };
+            submittedFieldsRef.current = { ...payload, notes: storedNotes };
             savedSubtaskRef.current = saved;
             onSaved(saved);
           }

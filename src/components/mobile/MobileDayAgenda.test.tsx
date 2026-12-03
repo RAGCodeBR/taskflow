@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { Task } from "@/hooks/use-data";
+import { calendarTaskEntriesForDay } from "@/lib/calendar-task-entries";
+import type { Subtask, Task } from "@/hooks/use-data";
 import { MobileDayAgenda, shiftWeek } from "./MobileDayAgenda";
 import { dayKey } from "@/lib/mobile-task-groups";
 
@@ -23,7 +24,10 @@ const tasks = [
 const render = (selected: string) =>
   renderToStaticMarkup(
     createElement(MobileDayAgenda, {
-      tasks,
+      entriesForDay: (day) => calendarTaskEntriesForDay(tasks, new Map([["a", [
+        { id: "sub", task_id: "a", title: "Arte da campanha", done: false, due_date: "2026-11-23" },
+        { id: "same", task_id: "a", title: "Revisar briefing", done: false, due_date: "2026-11-24" },
+      ] as Subtask[]]]), day, true),
       selectedDay: new Date(`${selected}T12:00:00-03:00`),
       today: new Date("2026-11-24T12:00:00-03:00"),
       onSelectDay: () => undefined,
@@ -54,6 +58,15 @@ describe("MobileDayAgenda", () => {
     const html = render("2026-11-24");
     expect(html).toMatch(/data-day="2026-11-26"[^>]*data-has-tasks="true"/);
     expect(html).toMatch(/data-day="2026-11-24"[^>]*aria-pressed="true"/);
+  });
+
+  it("indicates an assigned subtask on its own day and groups same-day children with their parent", () => {
+    const previous = render("2026-11-23");
+    expect(previous).toMatch(/data-day="2026-11-23"[^>]*data-has-tasks="true"/);
+    expect(previous).toContain("Arte da campanha");
+    expect(previous).not.toContain("Nada para este dia");
+    expect(render("2026-11-24")).toContain("Revisar briefing");
+    expect(render("2026-11-24")).not.toContain("Arte da campanha");
   });
 
   it("shows an empty message for a day without tasks", () => {

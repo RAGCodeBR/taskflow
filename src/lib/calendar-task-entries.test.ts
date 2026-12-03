@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Subtask, Task } from "@/hooks/use-data";
 import {
   calendarTaskEntriesForDay,
   completedPersonalSubtaskEntriesForDay,
 } from "./calendar-task-entries";
+
+import { matchingSubtaskParentIds } from "./task-utils";
+import { applyTaskFilters } from "@/components/TaskFilters";
+
+afterEach(() => vi.useRealTimers());
 
 const task = { id: "parent", due_date: "2026-10-09" } as Task;
 const same = { id: "same", task_id: "parent", due_date: "2026-10-09" } as Subtask;
@@ -12,6 +17,24 @@ const undated = { id: "undated", task_id: "parent", due_date: null } as Subtask;
 const children = new Map([[task.id, [same, different, undated]]]);
 
 describe("calendar task entries", () => {
+  it.each(["marketing", "consultoria"])("retains a personal assignment in %s when only its own due date matches", (workspace) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-12T12:00:00"));
+    const parent = { ...task, assignee_id: "creator", workspace_id: workspace };
+    const other = { ...parent, id: "other" };
+    const filters = { scope: "mine", date: "this_week" } as const;
+    const filtered = applyTaskFilters([parent, other], filters, {
+      userId: "recipient", subtaskAssigneeTaskIds: new Set([parent.id]),
+      restrictToCurrentUserParticipation: true,
+      subtaskDateFilterTaskIds: matchingSubtaskParentIds([different], filters.date),
+    });
+    expect(filtered).toEqual([parent]);
+    expect(calendarTaskEntriesForDay(filtered, children, "2026-10-12", true, filters.date)).toEqual([
+      { kind: "subtask", task: parent, subtask: different },
+    ]);
+    expect(calendarTaskEntriesForDay(filtered, children, "2026-10-09", true, filters.date)).toEqual([]);
+  });
+
   it("shows a child with its own deadline on that day, separately from the parent", () => {
     expect(calendarTaskEntriesForDay([task], children, "2026-10-09", true)).toEqual([
       { kind: "task", task, subtasks: [same, undated] },

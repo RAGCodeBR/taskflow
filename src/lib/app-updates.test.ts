@@ -7,7 +7,7 @@ import {
 
 describe("application release catalogue", () => {
   it("requires a unique version, date, explanation and preview for every release", () => {
-    expect(APP_UPDATES).toHaveLength(40);
+    expect(APP_UPDATES).toHaveLength(41);
     expect(new Set(APP_UPDATES.map((update) => update.id)).size).toBe(APP_UPDATES.length);
     for (const update of APP_UPDATES) {
       expect(update.id.trim()).not.toBe("");
@@ -30,15 +30,17 @@ describe("application release catalogue", () => {
     const ownerConsultoria = getVisibleAppUpdates(true, "consultoria", "reinangrupoahouse@gmail.com");
     expect(marketing).toHaveLength(5);
     expect(consultoria).toHaveLength(5);
-    expect(marketing[0].id).toBe("historico-concluidas-lista-2026-12-02");
+    expect(marketing[0].id).toBe("manutencao-2026-12-03");
+    expect(marketing[1].id).toBe("historico-concluidas-lista-2026-12-02");
     for (const feed of [marketing, consultoria, ownerMarketing, ownerConsultoria]) {
       expect(feed.filter((update) => update.date === "2026-11-24")).toEqual([APP_UPDATES.find((update) => update.id === "manutencao-2026-11-24")]);
     }
-    expect(consultoria[0].id).toBe("conexao-clientes-consultoria-2026-12-03");
-    expect(consultoria[1].title).toBe("Lista com todas as tarefas concluídas");
-    expect(consultoria[2].id).toBe("manutencao-2026-11-24");
+    expect(consultoria[0].title).toBe("Correção de bugs e erros");
+    expect(consultoria[1].id).toBe("conexao-clientes-consultoria-2026-12-03");
+    expect(consultoria[2].title).toBe("Lista com todas as tarefas concluídas");
+    expect(consultoria[3].id).toBe("manutencao-2026-11-24");
     expect(marketing.some(update => update.preview === "client-connection")).toBe(false);
-    expect(consultoria.some((update) => update.id === marketing[2].id)).toBe(false);
+    expect(consultoria.some((update) => update.id === marketing[3].id)).toBe(false);
     expect(APP_UPDATES.find((update) => update.id === "painel-lateral-de-criacao-marketing-2026-10-22")?.workspaces).toContain("marketing");
     expect(consultoria.some((update) => update.id === "painel-lateral-de-criacao-marketing-2026-10-22")).toBe(false);
     expect(ownerMarketing[0].id).toBe(marketing[0].id);
@@ -68,8 +70,9 @@ describe("application release catalogue", () => {
   it("shows the phone release only on phones, never on the desktop", () => {
     for (const workspace of ["marketing", "consultoria"]) {
       const phone = getVisibleAppUpdates(false, workspace, undefined, true);
-      const latestId = workspace === "consultoria" ? "conexao-clientes-consultoria-2026-12-03" : "historico-concluidas-lista-2026-12-02";
+      const latestId = "manutencao-2026-12-03";
       expect(phone[0].id).toBe(latestId);
+      expect(phone[workspace === "consultoria" ? 2 : 1].id).toBe("historico-concluidas-lista-2026-12-02");
       const mobileRelease = phone.find(update => update.id === "tarefas-no-celular-2026-11-24")!;
       expect(mobileRelease.title).toContain("celular");
       // Push ainda depende de configuração no servidor: não anunciar antes.

@@ -1,3 +1,4 @@
+import { saveSubtaskAssignee } from "@/lib/subtask-edit";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import {
@@ -1777,11 +1778,14 @@ export function TaskDialog({
   };
   const updateSubtaskAssignee = async (st: Subtask, value: string) => {
     const next = value === "none" ? null : value;
-    const { error } = await (supabase.from("subtasks") as any)
-      .update({ assignee_id: next })
-      .eq("id", st.id);
-    if (error) return toast.error(error.message);
-    setSubtasks(subtasks.map((s) => (s.id === st.id ? { ...s, assignee_id: next } : s)));
+    if (next === st.assignee_id) return;
+    try {
+      const confirmed = await saveSubtaskAssignee(supabase, st.id, next);
+      setSubtasks((current) => current.map((item) => item.id === st.id ? { ...item, assignee_id: confirmed } : item));
+      void qc.invalidateQueries({ queryKey: ["subtasks"] });
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
   };
   const updateSubtaskNotes = async (st: Subtask, notes: string) => {
     if (user && isOffline()) {

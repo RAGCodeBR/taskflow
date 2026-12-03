@@ -1,3 +1,4 @@
+import { readWithTaskSession } from "@/lib/task-read-session";
 import { useEffect, useRef, useState } from "react";
 import { Bell, Check, Trash2 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
@@ -51,15 +52,15 @@ export function NotificationBell({ mobile = false }: { mobile?: boolean } = {}) 
     // Mural e Conversas têm indicadores próprios na navegação. Filtrar no banco
     // evita que esses avisos ocupem espaço no sino.
     const version = ++generation.current;
-    const { data, error } = await (supabase.from("notifications") as any)
+    const { data, error } = await readWithTaskSession(user.id, (client) => client.from("notifications")
       .select("*, tasks(id), recurring_meeting_occurrences(workspace_id)")
       .eq("user_id", user.id)
       .or("task_id.is.null,tasks.not.is.null")
       .not("type", "in", `(${excludedNotificationTypes(mobile).join(",")})`)
       .order("created_at", { ascending: false })
-      .limit(30);
+      .limit(30).overrideTypes<Notification[], { merge: false }>());
     if (error || !data || version !== generation.current) return;
-    const next = ((data ?? []) as Notification[]).filter(
+    const next = data.filter(
       (notification) =>
         (!notification.connection_client_id || activeWorkspace?.slug === "consultoria") &&
         (notification.type !== "recurring_meeting_reminder" ||

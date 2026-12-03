@@ -1,3 +1,4 @@
+import { TaskReadNotice } from "@/components/TaskReadNotice";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -85,7 +86,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { normalizeTasksWithOpenSubtasks } from "@/lib/task-utils";
+import { matchingSubtaskParentIds, normalizeTasksWithOpenSubtasks } from "@/lib/task-utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileDayAgenda } from "@/components/mobile/MobileDayAgenda";
@@ -117,13 +118,15 @@ export function CalendarPage({ clientCalendar = false, clientId }: { clientCalen
   );
   const { enabled: savedShowSubtasks, setEnabled: setShowSubtasks } = useCalendarSubtasks(viewedWorkspaceId ?? activeWorkspace?.id);
   const showSubtasks = !clientCalendar && savedShowSubtasks;
-  const { data: tasks = [] } = useTasks(viewedWorkspaceId);
+  const taskQuery = useTasks(viewedWorkspaceId);
+  const { data: tasks = [] } = taskQuery;
   const { data: clients = [] } = useClients(viewedWorkspaceId);
   const clientAvailable = !clientCalendar || !clientId || clients.some(client => client.id === clientId);
   const { data: importantDates = [] } = useClientImportantDates(viewedWorkspaceId);
   const clientNames = useMemo(() => new Map(clients.map((client) => [client.id, client.name])), [clients]);
   const { data: columns = [] } = useColumns(viewedWorkspaceId);
-  const { data: subtasks = [], isLoading: subtasksLoading, isError: subtasksError } = useSubtasks();
+  const subtaskQuery = useSubtasks();
+  const { data: subtasks = [], isLoading: subtasksLoading, isError: subtasksError } = subtaskQuery;
   const subtasksByTaskId = useMemo(() => {
     const map = new Map<string, typeof subtasks>();
     for (const subtask of subtasks) {
@@ -136,7 +139,8 @@ export function CalendarPage({ clientCalendar = false, clientId }: { clientCalen
   }, [subtasks]);
   const { data: statuses = [] } = useTaskStatuses(viewedWorkspaceId);
   const { data: profiles = [] } = useProfiles();
-  const { data: collaborators = [] } = useTaskCollaborators();
+  const collaboratorQuery = useTaskCollaborators();
+  const { data: collaborators = [] } = collaboratorQuery;
   const [cursor, setCursor] = useState(new Date());
   const [calendarView, setCalendarView] = useState<"week" | "month">("month");
   const didApplyDefaultAssignee = useRef(false);
@@ -331,11 +335,16 @@ export function CalendarPage({ clientCalendar = false, clientId }: { clientCalen
     [tasks, openSubtaskTaskIds, openStatusId],
   );
 
+  const subtaskDateFilterTaskIds = useMemo(
+    () => showSubtasks ? matchingSubtaskParentIds(subtasks, filters.date) : undefined,
+    [showSubtasks, subtasks, filters.date],
+  );
   const visible = useMemo(
     () =>
       applyTaskFilters(clientCalendar ? taskView.filter(task => clients.some(client => client.id === task.client_id || client.id === task.secondary_client_id || task.additional_client_ids?.includes(client.id))) : taskView, filters, {
         userId: user?.id ?? null,
         subtaskAssigneeTaskIds,
+        subtaskDateFilterTaskIds,
         collaboratorTaskIds,
         subtaskAssigneeTaskIdsByUser,
         restrictToCurrentUserParticipation: isCollaborator,
@@ -348,6 +357,7 @@ export function CalendarPage({ clientCalendar = false, clientId }: { clientCalen
       isCollaborator,
       teamVisibilityWorkspaceId,
       subtaskAssigneeTaskIds,
+      subtaskDateFilterTaskIds,
       collaboratorTaskIds,
       subtaskAssigneeTaskIdsByUser,
       clientCalendar,
@@ -403,13 +413,13 @@ export function CalendarPage({ clientCalendar = false, clientId }: { clientCalen
   }, [tasks, subtasks, user?.id, viewedWorkspaceId, teamVisibilityWorkspaceId, filters, isCollaborator, clientCalendar]);
 
   const pendingPinnedIds = new Set(pendingPersonalPriorities(taskView, pins).map(task => task.id));
-  const dayEntries = (day: Date) => {
-    const date = format(day, "yyyy-MM-dd");
+  const dayEntries = (date: string) => {
     const regularEntries = calendarTaskEntriesForDay(
       visible.filter((task) => !showPinnedOnly || pendingPinnedIds.has(task.id)),
       subtasksByTaskId,
       date,
       showSubtasks,
+      filters.date,
     );
     const displayedSubtaskIds = new Set(
       regularEntries.flatMap((entry) =>
@@ -617,10 +627,11 @@ export function CalendarPage({ clientCalendar = false, clientId }: { clientCalen
     void completeTask(latestTask, format(new Date(), "yyyy-MM-dd"));
   };
 
-  const selectedDayEntries = selectedDay ? dayEntries(selectedDay) : [];
+  const selectedDayEntries = selectedDay ? dayEntries(format(selectedDay, "yyyy-MM-dd")) : [];
 
   return (
     <div className="space-y-4 p-4 sm:p-6">
+      <TaskReadNotice queries={[taskQuery, subtaskQuery, collaboratorQuery]} />
       {!mobileAgenda && (
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
@@ -696,7 +707,7 @@ export function CalendarPage({ clientCalendar = false, clientId }: { clientCalen
       {clientCalendar && <p className="text-xs text-muted-foreground sm:hidden">Deslize o calendário para os lados para ler os títulos.</p>}
       {mobileAgenda ? (
         <MobileDayAgenda
-          tasks={visible.filter((task) => !showPinnedOnly || pendingPinnedIds.has(task.id))}
+          entriesForDay={dayEntries}
           selectedDay={agendaDay}
           onSelectDay={setAgendaDay}
           isDone={(task) => task.status === "done" || !!task.completed_at || Boolean(task.status_id && statusById.get(task.status_id)?.is_completed)}
@@ -733,7 +744,7 @@ export function CalendarPage({ clientCalendar = false, clientId }: { clientCalen
             {days.map((day) => {
               const inMonth = calendarView === "week" || isSameMonth(day, cursor);
               const today = isSameDay(day, new Date());
-              const entries = dayEntries(day);
+              const entries = dayEntries(format(day, "yyyy-MM-dd"));
               const selectedClientIds = filters.clients?.length ? filters.clients : filters.client ? [filters.client] : null;
               const visibleDates = selectedClientIds
                 ? importantDates.filter((date) => selectedClientIds.includes(date.client_id))

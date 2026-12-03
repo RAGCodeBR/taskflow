@@ -3,7 +3,9 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Profile, Task } from "@/hooks/use-data";
-import { dayKey, tasksOnDay, weekDaysAround } from "@/lib/mobile-task-groups";
+import { dayKey, weekDaysAround } from "@/lib/mobile-task-groups";
+import type { CalendarTaskEntry } from "@/lib/calendar-task-entries";
+import { CalendarSubtaskItem, CalendarTaskGroup } from "@/components/CalendarTaskGroup";
 import { MobileTaskCard } from "./MobileTaskCard";
 
 const WEEKDAY_LETTERS = ["S", "T", "Q", "Q", "S", "S", "D"];
@@ -14,7 +16,7 @@ export function shiftWeek(day: Date, direction: -1 | 1): Date {
 }
 
 export type MobileDayAgendaProps = {
-  tasks: Task[];
+  entriesForDay(day: string): CalendarTaskEntry[];
   selectedDay: Date;
   onSelectDay(day: Date): void;
   isDone(task: Task): boolean;
@@ -30,7 +32,7 @@ export type MobileDayAgendaProps = {
 
 /** Calendário do celular: faixa da semana + tarefas do dia escolhido. */
 export function MobileDayAgenda({
-  tasks,
+  entriesForDay,
   selectedDay,
   onSelectDay,
   isDone,
@@ -44,10 +46,16 @@ export function MobileDayAgenda({
   const days = weekDaysAround(selectedDay);
   const selectedKey = dayKey(selectedDay);
   const todayKey = dayKey(today);
-  const dayTasks = tasksOnDay(tasks, selectedDay).sort(
-    (a, b) =>
-      Number(isDone(a)) - Number(isDone(b)) ||
-      new Date(a.due_date!).getTime() - new Date(b.due_date!).getTime(),
+  const weekEntries = new Map(days.map((day) => {
+    const key = dayKey(day);
+    return [key, entriesForDay(key)] as const;
+  }));
+  const entryDone = (entry: CalendarTaskEntry) =>
+    entry.kind === "subtask" ? entry.subtask.done : isDone(entry.task);
+  const entryTime = (entry: CalendarTaskEntry) =>
+    Date.parse((entry.kind === "subtask" ? entry.subtask.due_date : entry.task.due_date) ?? "") || 0;
+  const selectedEntries = [...(weekEntries.get(selectedKey) ?? [])].sort(
+    (a, b) => Number(entryDone(a)) - Number(entryDone(b)) || entryTime(a) - entryTime(b),
   );
   const touchStart = useRef<number | null>(null);
 
@@ -99,7 +107,7 @@ export function MobileDayAgenda({
           const key = dayKey(day);
           const selected = key === selectedKey;
           const isToday = key === todayKey;
-          const hasTasks = tasksOnDay(tasks, day).some((task) => !isDone(task));
+          const hasTasks = weekEntries.get(key)?.some((entry) => !entryDone(entry));
           return (
             <button
               key={key}
@@ -136,24 +144,35 @@ export function MobileDayAgenda({
           ? "Hoje"
           : format(selectedDay, "EEEE, d 'de' MMMM", { locale: ptBR })}
       </h2>
-      {dayTasks.length === 0 ? (
+      {selectedEntries.length === 0 ? (
         <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
           Nada para este dia
         </p>
       ) : (
         <ul className="space-y-2">
-          {dayTasks.map((task) => (
-            <li key={task.id}>
-              <MobileTaskCard
-                task={task}
-                clientName={clientNames.get(task.client_id ?? "")}
-                assignee={profiles.get(task.assignee_id ?? "")}
-                isDone={isDone(task)}
-                onOpen={() => onOpen(task)}
-                onToggleDone={() => onToggleDone(task)}
-              />
-            </li>
-          ))}
+          {selectedEntries.map((entry) => {
+            const { task } = entry;
+            const open = () => onOpen(task);
+            if (entry.kind === "subtask") return (
+              <li key={entry.subtask.id}>
+                <CalendarSubtaskItem task={task} subtask={entry.subtask} profiles={profiles} onOpen={open} expanded standalone />
+              </li>
+            );
+            return (
+              <li key={task.id}>
+                <CalendarTaskGroup task={task} subtasks={entry.subtasks} profiles={profiles} onOpen={open} expanded>
+                  <MobileTaskCard
+                    task={task}
+                    clientName={clientNames.get(task.client_id ?? "")}
+                    assignee={profiles.get(task.assignee_id ?? "")}
+                    isDone={isDone(task)}
+                    onOpen={open}
+                    onToggleDone={() => onToggleDone(task)}
+                  />
+                </CalendarTaskGroup>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

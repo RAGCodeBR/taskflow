@@ -1,3 +1,4 @@
+import { saveSubtaskAssignee } from "@/lib/subtask-edit";
 import { useEffect, useMemo, useRef, useState, type HTMLAttributes } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -430,7 +431,8 @@ export function TaskCard({
       const { error } = await (supabase.from("task_collaborators") as any)
         .delete()
         .eq("task_id", task.id)
-        .eq("collaborator_id", collaboratorId);
+        .eq("collaborator_id", collaboratorId)
+        .select("collaborator_id").single();
       if (error) return toast.error(error.message);
       qc.setQueryData<TaskCollaborator[]>(queryKey, (current = []) =>
         current.filter(
@@ -971,9 +973,13 @@ export function TaskCard({
   const updateSubtaskAssignee = async (s: Subtask, value: string) => {
     const next = value === "none" ? null : value;
     if (next === s.assignee_id) return;
-    setSubtasks((c) => c.map((x) => (x.id === s.id ? { ...x, assignee_id: next } : x)));
-    const { error } = await supabase.from("subtasks").update({ assignee_id: next }).eq("id", s.id);
-    if (error) toast.error(error.message);
+    try {
+      const confirmed = await saveSubtaskAssignee(supabase, s.id, next);
+      setSubtasks((current) => current.map((item) => item.id === s.id ? { ...item, assignee_id: confirmed } : item));
+      void qc.invalidateQueries({ queryKey: ["subtasks"] });
+    } catch (error) {
+      toast.error((error as Error).message);
+    }
   };
 
   const moveSubtaskInScope = async (id: string, dir: -1 | 1, commentId: string | null) => {

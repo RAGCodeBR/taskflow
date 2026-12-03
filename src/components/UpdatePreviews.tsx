@@ -1922,6 +1922,14 @@ const UPDATE_PREVIEWS: Record<UpdatePreviewKind, () => ReactNode> = {
   "marketing-team-production": MarketingTeamProductionPreview,
   "task-list-quick-actions": TaskListQuickActionsPreview,
   "consultoria-owner-task-panel": () => <MarketingCreateSidePanelPreview workspace="Consultoria" />,
+  "assigned-task-visibility": () => (
+    <div role="img" aria-label="Subtarefa com responsável no dia do prazo" className="rounded-lg border bg-card p-3 text-xs">
+      <div className="mb-2 flex items-center gap-2 font-medium"><CalendarDays className="h-4 w-4 text-primary" />Quarta-feira, 2 dez</div>
+      <div className="rounded border-l-2 border-primary bg-muted p-2">
+        Revisar arte <span className="block text-muted-foreground">Subtarefa de Campanha · Equipe de criação</span>
+      </div>
+    </div>
+  ),
   "maintenance": () => (
     <div role="img" aria-label="Correção de bugs e erros" className="flex items-center justify-center gap-2 rounded-lg border bg-card p-3 text-sm font-medium">
       <CheckCircle2 aria-hidden="true" className="h-6 w-6 text-primary" />

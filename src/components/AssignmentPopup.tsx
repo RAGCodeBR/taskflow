@@ -1,3 +1,4 @@
+import { readWithTaskSession } from "@/lib/task-read-session";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -80,12 +81,12 @@ export function AssignmentPopup() {
         // Dismissing a popup leaves its bell notification unread. Page past
         // dismissed entries so they cannot hide subsequent assignments.
         for (let offset = 0; next.length < 20; offset += 50) {
-          const { data, error } = await supabase.from("notifications")
+          const { data, error } = await readWithTaskSession(uid, (client) => client.from("notifications")
             .select("id, task_id, title, body, created_at, type, tasks!inner(id)")
             .eq("user_id", uid).eq("is_read", false)
             .is("tasks.deleted_at", null).is("tasks.archived_at", null).eq("tasks.is_draft", false)
             .in("type", [...ASSIGN_TYPES])
-            .order("created_at").order("id").range(offset, offset + 49);
+            .order("created_at").order("id").range(offset, offset + 49));
           if (cancelled || error || !data) return;
           const seen = getSeen();
           next.push(...data.filter((n: AssignmentNotification) => !seen.has(n.id)));

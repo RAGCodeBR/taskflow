@@ -1,3 +1,4 @@
+import { persistCommentMentions } from "@/lib/comment-mentions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -690,6 +691,7 @@ export function TaskConversationPanel({
 
   const queueMessageLocally = async (localComment: Comment) => {
     if (!user) return;
+    const mentionedIds = mentionedProfileIds(localComment.body).filter((id) => id !== user.id);
     await enqueueOfflineOperation({
       userId: user.id,
       entity: clientId ? "record" : "comment",
@@ -704,12 +706,10 @@ export function TaskConversationPanel({
               author_id: localComment.author_id,
               body: localComment.body,
               reply_to_id: localComment.reply_to_id,
-              mentioned_user_ids: mentionedProfileIds(localComment.body).filter(
-                (id) => id !== user.id,
-              ),
+              mentioned_user_ids: mentionedIds,
             },
           }
-        : { comment: localComment },
+        : { comment: localComment, mentionedIds },
     });
     setComments((current) =>
       current.some((comment) => comment.id === localComment.id)
@@ -731,6 +731,24 @@ export function TaskConversationPanel({
     setReplyingTo(null);
     onActivity?.();
     toast.success("Mensagem salva neste aparelho. Será enviada ao reconectar.");
+  };
+
+  const notifyMentions = async (commentId: string, mentionedIds: string[]) => {
+    if (!user || !mentionedIds.length) return;
+    try {
+      await persistCommentMentions(supabase, commentId, mentionedIds);
+    } catch (error) {
+      if (isNetworkFailure(error)) {
+        try {
+          await enqueueOfflineOperation({
+            userId: user.id, entity: "comment", action: "update", entityId: commentId, payload: { mentionedIds },
+          });
+          toast.info("Mensagem salva. As menções serão sincronizadas ao reconectar.");
+          return;
+        } catch { /* Report the incomplete delivery below. */ }
+      }
+      toast.error("Mensagem salva, mas as menções não puderam ser confirmadas.");
+    }
   };
 
   const sendMessageImpl = async () => {
@@ -757,6 +775,7 @@ export function TaskConversationPanel({
       await queueMessageLocally(localComment);
       return;
     }
+    const mentionedIds = mentionedProfileIds(body).filter((id) => id !== user.id);
     const { data, error } = await (supabase as any)
       .from(messageTable)
       .insert({
@@ -764,9 +783,7 @@ export function TaskConversationPanel({
         [scopeColumn]: taskId,
         author_id: user.id,
         body,
-        ...(clientId
-          ? { mentioned_user_ids: mentionedProfileIds(body).filter((id) => id !== user.id) }
-          : {}),
+        ...(clientId ? { mentioned_user_ids: mentionedIds } : {}),
         ...(clientId ? {} : { title: null }),
         reply_to_id: replyingTo?.id ?? null,
       })
@@ -823,19 +840,7 @@ export function TaskConversationPanel({
       }
     }
 
-    const mentionedIds = mentionedProfileIds(body).filter((id) => id !== user.id);
-    if (mentionedIds.length && !clientId) {
-      const { error: mentionError } = await supabase.from("comment_mentions").insert(
-        mentionedIds.map((mentionedUserId) => ({
-          comment_id: data.id,
-          mentioned_user_id: mentionedUserId,
-        })),
-      );
-      if (mentionError)
-        toast.error(
-          `Mensagem enviada, mas não foi possível notificar as menções: ${mentionError.message}`,
-        );
-    }
+    if (!clientId) await notifyMentions(data.id, mentionedIds);
     setComments((current) =>
       current.some((item) => item.id === data.id) ? current : [...current, data as Comment],
     );
@@ -1049,13 +1054,17 @@ export function TaskConversationPanel({
   const saveEdit = async (id: string) => {
     const body = editDraft.trim();
     if (!body) return;
+    const previousIds = new Set(mentionedProfileIds(comments.find((comment) => comment.id === id)?.body ?? ""));
+    const mentionedIds = mentionedProfileIds(body).filter((id) => id !== user?.id && !previousIds.has(id));
     if (user && isOffline()) {
       await enqueueOfflineOperation({
         userId: user.id,
         entity: clientId ? "record" : "comment",
         action: "update",
         entityId: id,
-        payload: clientId ? { table: messageTable, patch: { body } } : { patch: { body } },
+        payload: clientId
+          ? { table: messageTable, patch: { body } }
+          : { patch: { body }, mentionedIds },
       });
       setComments((current) =>
         current.map((item) =>
@@ -1074,6 +1083,7 @@ export function TaskConversationPanel({
       .select(select)
       .single();
     if (error) return toast.error(error.message);
+    if (!clientId) await notifyMentions(id, mentionedIds);
     setComments((current) => current.map((item) => (item.id === id ? (data as Comment) : item)));
     setEditingId(null);
     setEditDraft("");

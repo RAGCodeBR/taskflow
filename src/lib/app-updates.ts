@@ -6,6 +6,7 @@ export type UpdatePreviewKind =
   | "task-list-completed-history"
   | "mobile-tasks-push"
   | "maintenance"
+  | "assigned-task-visibility"
   | "subtask-enter-next-row"
   | "subtask-save-returns-to-task"
   | "task-save-performance"
@@ -88,6 +89,15 @@ export type AppUpdate = {
 // Keep newest first. The first visible entry determines the update notice and
 // acknowledgement key, so a release is registered once, not in several screens.
 export const APP_UPDATES: readonly AppUpdate[] = [
+  {
+    id: "manutencao-2026-12-03",
+    title: "Correção de bugs e erros",
+    date: "2026-12-03",
+    preview: "assigned-task-visibility",
+    audience: "all",
+    workspaces: ["marketing", "consultoria"],
+    details: ["Correção de bugs e erros."],
+  },
   {
     id: "conexao-clientes-consultoria-2026-12-03",
     title: "Conexão: demandas e conversa por cliente",

@@ -70,6 +70,31 @@ export function normalizeTasksWithOpenSubtasks<
   });
 }
 
+export function filtersSubtaskDeadline(filter?: DateFilter) {
+  return filter === "today" || filter === "due_today" || filter === "tomorrow" ||
+    filter === "this_week" || filter === "this_month" || filter === "overdue";
+}
+
+export function subtaskDeadlineMatches(
+  subtask: { due_date: string | null; done: boolean; completed_at: string | null },
+  filter: DateFilter,
+) {
+  return matchDateFilter({ ...subtask, status: subtask.done ? "done" : null }, filter);
+}
+
+export function matchingSubtaskParentIds(
+  subtasks: { task_id: string; due_date: string | null; done: boolean; completed_at: string | null }[],
+  filter?: DateFilter,
+) {
+  const ids = new Set<string>();
+  if (filter && filtersSubtaskDeadline(filter)) {
+    for (const subtask of subtasks) {
+      if (subtaskDeadlineMatches(subtask, filter)) ids.add(subtask.task_id);
+    }
+  }
+  return ids;
+}
+
 export function matchDateFilter(task: TaskLike, filter: DateFilter): boolean {
   const now = new Date();
   // parseISO keeps a date-only deadline on its calendar day in the user's timezone.

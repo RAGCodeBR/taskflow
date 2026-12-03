@@ -6,9 +6,8 @@ import { subtasksQueryKey } from "@/lib/task-query-keys";
 import { isNetworkFailure, isOffline, listOfflineOperations } from "@/lib/offline-sync";
 import { overlayPendingSubtasks, overlayPendingTaskOperations } from "@/lib/offline-task-overlay";
 import { fetchAllRows } from "@/lib/fetch-all-rows";
-import { createClient } from "@supabase/supabase-js";
+import { readWithTaskSession } from "@/lib/task-read-session";
 import { supabase } from "@/integrations/supabase/client";
-import type { Database } from "@/integrations/supabase/types";
 import { useTaskReadUpdates } from "@/hooks/use-task-read-updates";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -368,29 +367,13 @@ export function useTasks(targetWorkspaceId?: string | null) {
         return (await get<Task[]>(offlineKey)) ??
           qc.getQueryData<Task[]>(["tasks", userId, activeWorkspaceId, targetWorkspaceId ?? null]) ?? [];
       }
-      // Read through the current verified session. Without an explicit bearer
-      // token, a stale browser auth state can make RLS return an empty task list.
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      if (session?.user.id !== userId) throw new Error("Aguarde a reconexão da sua sessão.");
-      const url = import.meta.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-      const publishableKey =
-        import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
-      const taskClient =
-        session && url && publishableKey
-          ? createClient<Database>(url, publishableKey, {
-              auth: { persistSession: false, autoRefreshToken: false },
-              global: { headers: { Authorization: `Bearer ${session.access_token}` } },
-            })
-          : supabase;
       // A visualização administrativa de outro ambiente não altera o ambiente
       // ativo. Ela usa uma RPC que só libera leitura para administradores
       // associados ao ambiente escolhido.
       // A API corta cada resposta em um lote (1000 linhas). Sem ler todas as
       // páginas, um ambiente com muitas tarefas perdia cards de forma
       // intermitente. O id no fim da ordenação impede empates entre páginas.
-      const { data, error } = await fetchAllRows<Task>(
+      const { data, error } = await readWithTaskSession(userId, (taskClient) => fetchAllRows<Task>(
         (from, to) =>
           (isAdminPreview
             ? (taskClient.rpc as any)(
@@ -404,7 +387,7 @@ export function useTasks(targetWorkspaceId?: string | null) {
             .order("id", { ascending: true })
             .range(from, to),
         { rowKey: (task) => task.id },
-      );
+      ));
       if (error) {
         if (isNetworkFailure(error)) {
           const cached = await get<Task[]>(offlineKey);
@@ -450,7 +433,7 @@ export function useBoardTasks(targetWorkspaceId?: string | null) {
       !rows.some((row) => row.id === task.id));
     return additions.length ? [...rows, ...additions] : query.data;
   }, [query.data, pending, userId, workspaceId, isAdminPreview]);
-  return { data: visibleTasks, pendingTaskIds: useMemo(() => new Set(pending.map((task) => task.id)), [pending]) };
+  return { data: visibleTasks, isError: query.isError, refetch: query.refetch, pendingTaskIds: useMemo(() => new Set(pending.map((task) => task.id)), [pending]) };
 }
 
 export function useArchivedClientTasks(clientId: string, includeLegacyClientTasks = false) {
@@ -677,15 +660,15 @@ export function useTaskCollaborators() {
     queryFn: async () => {
       // Lista inteira, em páginas: é ela que decide o que entra em
       // "Atribuídas a mim". Um corte aqui escondia tarefas da própria pessoa.
-      const { data, error } = await fetchAllRows<TaskCollaborator>(
+      const { data, error } = await readWithTaskSession(user?.id, (client) => fetchAllRows<TaskCollaborator>(
         (from, to) =>
-          (supabase.from("task_collaborators") as any)
+          (client.from("task_collaborators" as never) as any)
             .select("task_id, collaborator_id, added_by, created_at")
             .order("task_id", { ascending: true })
             .order("collaborator_id", { ascending: true })
             .range(from, to),
         { rowKey: (item) => `${item.task_id}:${item.collaborator_id}` },
-      );
+      ));
       if (error) throw error;
       return data ?? [];
     },
@@ -803,15 +786,15 @@ export function useSubtasks() {
       // A posição só ordena dentro de cada tarefa, então quase todas as
       // linhas empatam. Sem o id como desempate, cada releitura devolvia um
       // lote diferente e as tarefas ligadas às subtarefas apareciam e sumiam.
-      const { data, error } = await fetchAllRows<Subtask>(
+      const { data, error } = await readWithTaskSession(user?.id, (client) => fetchAllRows<Subtask>(
         (from, to) =>
-          (supabase.from("subtasks") as any)
+          (client.from("subtasks") as any)
             .select("id, task_id, title, done, position, assignee_id, due_date, completed_at")
             .order("position", { ascending: true })
             .order("id", { ascending: true })
             .range(from, to),
         { rowKey: (subtask) => subtask.id },
-      );
+      ));
       if (error) throw error;
       const operations = await listOfflineOperations(user!.id);
       if (!operations.some((op) => op.entity === "subtask")) return data ?? [];
