@@ -1,3 +1,4 @@
+import { useDevRoadmapAccess } from "@/hooks/use-dev-roadmap-access";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/use-auth";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -5,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import {
   LayoutDashboard,
   ListChecks,
+  Workflow,
   Users,
   Building2,
   Settings,
@@ -73,6 +75,7 @@ const allNav: readonly NavItem[] = [
   { to: "/mural", label: "Mural LA", icon: MessageSquareText },
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/tasks", label: "Minhas Tarefas", icon: ListChecks },
+  { to: "/dev", label: "Dev", icon: Workflow },
   { to: "/conversations", label: "Conversas", icon: MessagesSquare },
   { to: "/conexao", label: "Conexão", icon: Network },
   { to: "/obligations", label: "Obrigações", icon: CalendarCog },
@@ -100,6 +103,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     activeWorkspace,
     isWorkspaceTransitioning,
   } = useAuth();
+  const { allowed: canOpenDev } = useDevRoadmapAccess();
   const muralUnreadCount = useMuralUnreadCount();
   // Resumo da atividade leve do mural desde a última visita — em qualquer
   // tela, uma vez por carregamento do sistema.
@@ -131,12 +135,13 @@ export function AppShell({ children }: { children: ReactNode }) {
       "/settings": "settings",
     };
     return allNav.filter((item) => {
+      if (item.to === "/dev") return canOpenDev;
       if (item.to === "/conexao") return activeWorkspace?.slug === "consultoria" && !isClient && hasPermission("clients");
       if (item.to === "/portal") return canAccessDeliveries || canAccessFinance;
       if (item.to === "/meetings" && hasInvitedMeeting) return true;
       return (!item.adminOnly || isAdmin) && hasPermission(accessByPath[item.to]);
     });
-  }, [canAccessDeliveries, canAccessFinance, hasInvitedMeeting, isAdmin, isClient, hasPermission, activeWorkspace?.slug]);
+  }, [canAccessDeliveries, canAccessFinance, hasInvitedMeeting, isAdmin, isClient, hasPermission, activeWorkspace?.slug, canOpenDev]);
 
   const { theme, toggle } = useTheme();
   const [sidebarOpen, setSidebarOpen] = useState(() => {

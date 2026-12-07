@@ -25,6 +25,7 @@ const ONLINE_ONLY_QUERY_ROOTS = new Set([
   "meeting_minutes",
   "meeting_transcripts",
   "client_invoices",
+  "dev_roadmaps",
 ]);
 
 function shouldPersistQuery(query: { queryKey: readonly unknown[]; state: { status: string } }) {

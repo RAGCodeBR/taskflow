@@ -1,0 +1,149 @@
+<div id="vp" tabindex="0" aria-label="Quadro do roadmap">
+  <div id="world">
+    <svg id="wires"></svg>
+    <div id="labs"></div>
+    <div id="cards"></div>
+  </div>
+</div>
+
+<header class="nav">
+  <img id="project-logo" alt="" hidden />
+  <span class="sp"></span>
+  <span class="state" id="state" aria-live="polite"></span>
+  <span class="seg" role="group" aria-label="Organizar automaticamente">
+    <button class="nb" data-lay="v" title="Organizar de cima para baixo">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <rect x="8" y="3" width="8" height="5" rx="1.5"></rect>
+        <rect x="3" y="16" width="7" height="5" rx="1.5"></rect>
+        <rect x="14" y="16" width="7" height="5" rx="1.5"></rect>
+        <path d="M12 8v4M6.5 16v-4h11v4"></path></svg
+      ><span class="lbl">Vertical</span>
+    </button>
+    <button class="nb" data-lay="h" title="Organizar da esquerda para a direita">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <rect x="3" y="9.5" width="5" height="5" rx="1.5"></rect>
+        <rect x="16" y="3" width="5" height="7" rx="1.5"></rect>
+        <rect x="16" y="14" width="5" height="7" rx="1.5"></rect>
+        <path d="M8 12h4M16 6.5h-4v11h4"></path></svg
+      ><span class="lbl">Horizontal</span>
+    </button>
+  </span>
+  <button class="nb" id="undo" aria-label="Desfazer" title="Desfazer (Ctrl+Z)">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d="M9 14 4 9l5-5"></path>
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path>
+    </svg>
+  </button>
+  <button class="nb" id="redo" aria-label="Refazer" title="Refazer (Ctrl+Shift+Z)">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d="m15 14 5-5-5-5"></path>
+      <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"></path>
+    </svg>
+  </button>
+  <button class="nb" id="save" hidden="">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d="M5 13l4 4L19 7"></path></svg
+    ><span class="lbl">Salvar</span>
+  </button>
+  <button class="nb pri" id="pdf" aria-label="Gerar PDF">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d="M12 4v11"></path>
+      <path d="m7 10 5 5 5-5"></path>
+      <path d="M5 20h14"></path></svg
+    ><span class="lbl">Gerar PDF</span>
+  </button>
+</header>
+
+<div class="tb" id="tb" hidden=""></div>
+
+<div class="bar" role="toolbar" aria-label="Quadro">
+  <button id="add" title="Novo cartão">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+    >
+      <path d="M12 5v14M5 12h14"></path>
+    </svg>
+  </button>
+  <span class="sep"></span>
+  <button id="zo" aria-label="Diminuir zoom">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+    >
+      <path d="M5 12h14"></path>
+    </svg>
+  </button>
+  <button id="zv" class="z" aria-label="Voltar para 100%">100%</button>
+  <button id="zi" aria-label="Aumentar zoom">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+    >
+      <path d="M12 5v14M5 12h14"></path>
+    </svg>
+  </button>
+  <span class="sep"></span>
+  <button id="fit">Ver tudo</button>
+</div>
+<div class="tip">
+  Clique no texto do cartão selecionado para escrever · <kbd>⟷</kbd> no canto alarga · arraste o
+  <kbd>+</kbd> para ligar · <kbd>Tab</kbd> filho · <kbd>Del</kbd> apaga
+</div>
+<div class="toast" id="toast" role="status"></div>
+<input type="file" id="file" accept="image/*" hidden="" />
+<div class="lb" id="lb" hidden="" role="dialog" aria-modal="true" aria-label="Print ampliado">
+  <div class="lb-top"><button id="lbdel" class="del"></button><button id="lbx">Fechar</button></div>
+  <div class="lb-img"><img id="lbimg" alt="Print ampliado" /></div>
+</div>
