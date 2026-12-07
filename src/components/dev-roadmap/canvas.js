@@ -30,6 +30,7 @@ if (D.logo) {
 let sel = null,
   selE = null,
   editing = null,
+  draftCheck = null,
   undo = [],
   redo = [],
   changes = 0,
@@ -94,6 +95,12 @@ function numbers() {
   return m;
 }
 
+// A linha em digitação só entra no roadmap e no histórico quando recebe texto.
+function checklistRows(n) {
+  const saved = n.checks ?? [];
+  return draftCheck?.cardId === n.id ? [...saved, draftCheck.item] : saved;
+}
+
 function cardHTML(n, num) {
   const tx = `<span class="tx" data-f="t" data-ph="Título">${esc(n.t)}</span>`;
   let h = "";
@@ -113,10 +120,12 @@ function cardHTML(n, num) {
       h += `<div class="leg">${n.legend.map((l, i) => `<div><button class="dotc" data-dot="${i}" style="background:${esc(l.c)}" aria-label="Trocar cor"></button><span class="lt" data-f="leg.${i}" data-ph="Situação">${esc(l.t)}</span></div>`).join("")}</div><button class="legadd" data-legadd>+ cor</button>`;
     else
       h += `<div class="its" data-f="items" data-ph="Itens, um por linha">${(n.items || []).map((t) => `<div>${esc(t)}</div>`).join("")}</div>`;
-    if (n.checks && n.checks.length) {
-      const done = n.checks.filter((c) => c.done).length,
-        pc = Math.round((done / n.checks.length) * 100);
-      h += `<div class="chk"><div class="ck-head"><span>Checklist</span><b>${done}/${n.checks.length}</b></div><div class="ck-bar"><i style="width:${pc}%"></i></div>${n.checks.map((c, i) => `<div class="ck${c.done ? " done" : ""}"><button class="box" data-ck="${i}" role="checkbox" aria-checked="${!!c.done}" aria-label="Marcar tarefa">${IC.ok}</button><span class="ckt" data-f="ck.${i}" data-ph="Tarefa">${esc(c.t)}</span><button class="ckx" data-ckx="${i}" aria-label="Remover tarefa">${IC.x}</button></div>`).join("")}<button class="legadd" data-ckadd>+ tarefa</button></div>`;
+    const rows = checklistRows(n);
+    if (rows.length) {
+      const total = n.checks?.length ?? 0;
+      const done = rows.filter((item) => item.done).length;
+      const pc = total ? Math.round((done / total) * 100) : 0;
+      h += `<div class="chk"><div class="ck-head"><span>Checklist</span><b>${done}/${total}</b></div><div class="ck-bar"><i style="width:${pc}%"></i></div>${rows.map((c, i) => `<div class="ck${c.done ? " done" : ""}"><button class="box" data-ck="${i}" role="checkbox" aria-checked="${!!c.done}" aria-label="Marcar tarefa">${IC.ok}</button><span class="ckt" data-f="ck.${i}" data-ph="Tarefa">${esc(c.t)}</span><button class="ckx" data-ckx="${i}" aria-label="Remover tarefa">${IC.x}</button></div>`).join("")}<button class="legadd" data-ckadd>+ tarefa</button></div>`;
     }
     if (n.imgs && n.imgs.length)
       h += `<div class="shots">${n.imgs.map((src, i) => `<img src="${esc(src)}" data-zoom="${i}" alt="Imagem do cartão" draggable="false">`).join("")}</div>`;
@@ -452,6 +461,7 @@ function handles() {
 
 /* ops */
 function addNode(x, y, from, side, k) {
+  stopEdit();
   snapshot();
   const n = {
     id: uid(),
@@ -538,14 +548,7 @@ function stopEdit(cancel) {
   if (host) host._h = null;
   if (cancel) {
     f.innerHTML = f._b;
-    if (f.dataset.f && f.dataset.f.startsWith("ck.") && host) {
-      const n = N(host.dataset.id),
-        i = +f.dataset.f.split(".")[1];
-      if (n && n.checks && n.checks[i] && !n.checks[i].t) {
-        n.checks.splice(i, 1);
-        changed();
-      }
-    }
+    if (f.dataset.f?.startsWith("ck.")) draftCheck = null;
     render();
     return;
   }
@@ -576,17 +579,23 @@ function stopEdit(cancel) {
       .replace(/^\n+|\s+$/g, "");
   else val = f.innerText.replace(/\s+/g, " ").trim();
   if (k.startsWith("ck.")) {
-    const i = +k.split(".")[1],
-      c = n.checks && n.checks[i];
-    if (!c) return render();
-    if (val !== c.t || !val) {
+    const index = Number(k.slice(3));
+    if (draftCheck?.cardId === n.id) {
+      const { item } = draftCheck;
+      draftCheck = null;
+      if (val) {
+        snapshot();
+        item.t = val;
+        (n.checks ??= []).push(item);
+        changed();
+      }
+    } else if (n.checks?.[index] && (val !== n.checks[index].t || !val)) {
       snapshot();
-      if (val) c.t = val;
-      else n.checks.splice(i, 1);
+      if (val) n.checks[index].t = val;
+      else n.checks.splice(index, 1);
       changed();
     }
     render();
-    if (val && f._next) addCheck(n.id);
     return;
   }
   const old =
@@ -614,6 +623,8 @@ let pinch = null,
   lastTap = 0;
 vp.addEventListener("pointerdown", (e) => {
   if (editing && e.target.closest(".ed")) return;
+  // Os botões de checklist confirmam a edição no click, quando o alvo já é conhecido.
+  if (e.target.closest("[data-ck], [data-ckx], [data-ckadd]")) return;
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pts.size === 2) {
     const [a, b] = [...pts.values()];
@@ -621,7 +632,18 @@ vp.addEventListener("pointerdown", (e) => {
     drag = null;
     return;
   }
-  if (editing) stopEdit();
+  const card = e.target.closest(".n");
+  let field = e.target.closest("[data-f]");
+  if (editing) {
+    // Confirmar um campo recria o HTML do cartão. Recupere o campo que foi tocado.
+    const key = field?.dataset.f;
+    const item = key?.startsWith("ck.") && checklistRows(N(card.dataset.id))[Number(key.slice(3))];
+    stopEdit();
+    if (card && key) {
+      const nextKey = item ? "ck." + checklistRows(N(card.dataset.id)).indexOf(item) : key;
+      field = card.querySelector(`[data-f="${nextKey}"]`);
+    }
+  }
   const rs = e.target.closest(".rs");
   if (rs && sel) {
     drag = {
@@ -637,9 +659,8 @@ vp.addEventListener("pointerdown", (e) => {
     return;
   }
   const hd = e.target.closest(".hd"),
-    card = e.target.closest(".n"),
     hit = e.target.closest(".hit");
-  if (e.target.closest(".dotc,[data-legadd],.box,.ckx,[data-ckadd]")) return;
+  if (e.target.closest(".dotc,[data-legadd]")) return;
   if (hd) {
     drag = { t: "link", from: sel, side: hd.dataset.side, sx: e.clientX, sy: e.clientY, m: false };
   } else if (card) {
@@ -654,7 +675,7 @@ vp.addEventListener("pointerdown", (e) => {
     const z = e.target.closest("[data-zoom]");
     drag = {
       wasSel,
-      field: e.target.closest("[data-f]"),
+      field,
       t: "card",
       id,
       sx: e.clientX,
@@ -812,7 +833,7 @@ vp.addEventListener(
   { passive: false },
 );
 vp.addEventListener("dblclick", (e) => {
-  if (editing) return;
+  if (editing || e.target.closest("[data-ck], [data-ckx], [data-ckadd]")) return;
   const rs = e.target.closest(".rs");
   if (rs && sel) {
     const n = N(sel);
@@ -865,27 +886,20 @@ vp.addEventListener("click", (e) => {
     render();
     return;
   }
-  const bx = e.target.closest(".box");
-  if (bx) {
-    const n = N(bx.closest(".n").dataset.id),
-      c = n.checks[+bx.dataset.ck];
+  const control = e.target.closest("[data-ck], [data-ckx], [data-ckadd]");
+  if (control) {
+    const n = N(control.closest(".n").dataset.id);
+    if (control.hasAttribute("data-ckadd")) return addCheck(n.id);
+    const remove = control.hasAttribute("data-ckx");
+    const item = checklistRows(n)[Number(remove ? control.dataset.ckx : control.dataset.ck)];
+    stopEdit(remove && item === draftCheck?.item);
+    const index = n.checks?.indexOf(item) ?? -1;
+    if (index === -1) return;
     snapshot();
-    c.done = !c.done;
+    if (remove) n.checks.splice(index, 1);
+    else item.done = !item.done;
     changed();
     render();
-    return;
-  }
-  const cx = e.target.closest(".ckx");
-  if (cx) {
-    const n = N(cx.closest(".n").dataset.id);
-    snapshot();
-    n.checks.splice(+cx.dataset.ckx, 1);
-    changed();
-    render();
-    return;
-  }
-  if (e.target.closest("[data-ckadd]")) {
-    addCheck(e.target.closest(".n").dataset.id);
     return;
   }
   if (e.target.closest("[data-legadd]")) {
@@ -1014,13 +1028,13 @@ vp.addEventListener("drop", (e) => {
   addImg(c ? c.dataset.id : null, f, toWorld(e.clientX, e.clientY));
 });
 function addCheck(id) {
+  stopEdit();
   const n = N(id);
-  snapshot();
-  (n.checks = n.checks || []).push({ t: "", done: false });
-  changed();
+  draftCheck = { cardId: id, item: { t: "", done: false } };
   sel = id;
+  selE = null;
   render();
-  startEdit(el[id].querySelector(`[data-f="ck.${n.checks.length - 1}"]`));
+  startEdit(el[id].querySelector(`[data-f="ck.${n.checks?.length ?? 0}"]`));
 }
 function shake(c) {
   c.classList.remove("shake");
@@ -1032,6 +1046,7 @@ function shake(c) {
 $("tb").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
+  stopEdit();
   if (b.dataset.ek) {
     snapshot();
     D.edges[selE].k = b.dataset.ek;
@@ -1067,12 +1082,8 @@ $("tb").addEventListener("click", (e) => {
   }
   const a = b.dataset.act;
   if (a === "del") del(n.id);
-  else if (a === "check") {
-    if (n.checks && n.checks.length) {
-      const f = el[n.id].querySelector("[data-ckadd]");
-      addCheck(n.id);
-    } else addCheck(n.id);
-  } else if (a === "edit") startEdit(el[n.id].querySelector("[data-f=t]"));
+  else if (a === "check") addCheck(n.id);
+  else if (a === "edit") startEdit(el[n.id].querySelector("[data-f=t]"));
   else if (a === "img") {
     $("file").dataset.for = n.id;
     $("file").click();
@@ -1116,6 +1127,7 @@ const fitTb = () =>
   });
 
 document.addEventListener("keydown", (e) => {
+  if (e.isComposing || (e.key === "Enter" && e.target.closest("button"))) return;
   if (!$("lb").hidden) {
     if (e.key === "Escape") closeLB();
     return;
@@ -1131,8 +1143,10 @@ document.addEventListener("keydown", (e) => {
       !e.shiftKey
     ) {
       e.preventDefault();
-      editing._next = true;
+      const cardId = editing.closest(".n").dataset.id;
+      const hasText = editing.textContent.trim();
       stopEdit();
+      if (hasText) addCheck(cardId);
     } else if (e.key === "Enter" && editing.dataset.f === "d" && !(e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       document.execCommand("insertLineBreak");
@@ -1235,6 +1249,7 @@ document.addEventListener("paste", (e) => {
   }
 });
 function doUndo() {
+  stopEdit();
   if (!undo.length) return;
   redo.push(JSON.stringify(D));
   D = JSON.parse(undo.pop());
@@ -1245,6 +1260,7 @@ function doUndo() {
   render();
 }
 function doRedo() {
+  stopEdit();
   if (!redo.length) return;
   undo.push(JSON.stringify(D));
   D = JSON.parse(redo.pop());
