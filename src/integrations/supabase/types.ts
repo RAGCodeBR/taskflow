@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      dev_roadmap_assignments: {
+        Row: { id: string; project_id: string; node_id: string; check_id: string; user_id: string; read_at: string | null; confirmed_at: string | null; created_at: string }
+        Insert: never
+        Update: never
+        Relationships: [{ foreignKeyName: "dev_roadmap_assignments_project_id_fkey"; columns: ["project_id"]; isOneToOne: false; referencedRelation: "dev_roadmap_projects"; referencedColumns: ["id"] }]
+      }
       dev_roadmap_projects: {
         Row: { id: string; workspace_id: string; name: string; roadmap: Json; revision: number; updated_at: string }
         Insert: { workspace_id: string; name: string; roadmap: Json }
@@ -1445,6 +1451,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      dev_read_card_access: { Args: {target_project:string;target_node:string}; Returns: Json }
+      dev_save_card_access: { Args: {target_project:string;target_node:string;expected_revision:number;login_name:string;login_password:string}; Returns: number }
+      dev_roadmap_team: { Args: { target_workspace: string }; Returns: { user_id: string; display_name: string }[] }
+      dev_roadmap_ack: { Args: { assignment_id: string; confirm_work: boolean }; Returns: boolean }
       can_use_dev_roadmaps: { Args: { target_workspace: string }; Returns: boolean }
       apply_task_collaborator_changes: {
         Args: { p_task_id: string; p_add: string[]; p_remove: string[] }

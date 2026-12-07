@@ -20,11 +20,19 @@ import type { Tables } from "@/integrations/supabase/types";
 import { RoadmapColorFields } from "@/components/dev-roadmap/RoadmapColorFields";
 import { emptyRoadmap, neutralRoadmapColors, roadmapSchema, type Roadmap } from "@/lib/dev-roadmap";
 
+type DevSearch = { projeto?: string; cartao?: string; item?: string; mencao?: string };
+const targetId = z
+  .string()
+  .regex(/^[a-zA-Z0-9_-]{1,100}$/)
+  .catch("");
 const Canvas = lazy(() =>
   import("@/components/dev-roadmap/RoadmapCanvas").then((m) => ({ default: m.RoadmapCanvas })),
 );
 export const Route = createFileRoute("/_app/dev")({
-  validateSearch: (input: Record<string, unknown>) => ({
+  validateSearch: (input: Record<string, unknown>): DevSearch => ({
+    cartao: targetId.parse(input.cartao) || undefined,
+    item: targetId.parse(input.item) || undefined,
+    mencao: z.string().uuid().catch("").parse(input.mencao) || undefined,
     projeto: z.string().uuid().catch("").parse(input.projeto) || undefined,
   }),
   component: DevPage,
@@ -267,31 +275,102 @@ function ProjectEditor({
   userId: string;
   project: { id: string; name: string; roadmap: Roadmap; revision: number };
 }) {
+  const { cartao, item, mencao } = Route.useSearch();
+  const team = useQuery({
+    queryKey: ["dev_roadmaps", userId, workspace, "team"],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("dev_roadmap_team", {
+        target_workspace: workspace,
+      });
+      if (error) throw error;
+      return data;
+    },
+  });
+  const assignmentKey = ["dev_roadmaps", userId, workspace, "assignments", project.id];
+  const assignments = useQuery({
+    queryKey: assignmentKey,
+    refetchInterval: 30_000,
+    queryFn: async () => {
+      const rows = [];
+      for (let from = 0; ; from += 500) {
+        const { data, error } = await supabase
+          .from("dev_roadmap_assignments")
+          .select("id,node_id,check_id,user_id,confirmed_at")
+          .eq("project_id", project.id)
+          .order("id")
+          .range(from, from + 499);
+        if (error) throw error;
+        rows.push(...data);
+        if (data.length < 500) return rows;
+      }
+    },
+  });
   const revision = useRef(project.revision);
   const cache = useQueryClient();
   const save = useCallback(
     async (roadmap: Roadmap) => {
-      const { data, error } = await supabase
+      const { data, error, status } = await supabase
         .from("dev_roadmap_projects")
-        .update({ roadmap })
+        .update({ roadmap: { ...roadmap, teamVersion: 1 } })
         .eq("workspace_id", workspace)
         .eq("id", project.id)
         .eq("revision", revision.current)
         .select("revision")
         .maybeSingle();
+      if (status === 413 || error?.code === "23514")
+        throw new Error(
+          "O roadmap ultrapassou o limite de tamanho. Reduza ou remova alguns prints e salve novamente.",
+        );
       if (error) throw new Error("Falha ao salvar o roadmap. Confira a conexão e tente novamente.");
       if (!data)
         throw new Error(
           "O projeto mudou ou seu acesso foi alterado. Reabra o projeto para carregar a versão atual.",
         );
       revision.current = data.revision;
+      void cache.invalidateQueries({
+        queryKey: ["dev_roadmaps", userId, workspace, "assignments", project.id],
+      });
+      void cache.invalidateQueries({ queryKey: ["dev_roadmaps", userId, workspace, "inbox"] });
       void cache.invalidateQueries({ queryKey: ["dev_roadmaps", userId, workspace, "list"] });
     },
     [cache, project.id, userId, workspace],
   );
+  const acknowledge = useCallback(
+    async (id: string, confirm: boolean) => {
+      const { data, error } = await supabase.rpc("dev_roadmap_ack", {
+        assignment_id: id,
+        confirm_work: confirm,
+      });
+      if (error || !data)
+        throw new Error("Não foi possível registrar. Confira a conexão e tente novamente.");
+      await Promise.all(
+        ["assignments", "inbox"].map((part) =>
+          cache.invalidateQueries({ queryKey: ["dev_roadmaps", userId, workspace, part] }),
+        ),
+      );
+    },
+    [cache, userId, workspace],
+  );
   return (
     <Suspense fallback={<p role="status">Abrindo mapa…</p>}>
-      <Canvas name={project.name} initial={project.roadmap} onSave={save} />
+      <Canvas
+        projectId={project.id}
+        name={project.name}
+        initial={project.roadmap}
+        onSave={save}
+        team={team.data}
+        teamError={team.isError || assignments.isError}
+        onRetry={() => {
+          void team.refetch();
+          void assignments.refetch();
+        }}
+        assignments={assignments.data}
+        userId={userId}
+        onAck={acknowledge}
+        targetNode={cartao}
+        targetCheck={item}
+        mention={mencao}
+      />
     </Suspense>
   );
 }

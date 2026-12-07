@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Maximize, Minimize, Palette } from "lucide-react";
 import { Link, useBlocker } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
+import { CardAccess } from "./CardAccess";
 import { RoadmapColorFields } from "./RoadmapColorFields";
 import {
   getRoadmapColors,
@@ -13,6 +14,9 @@ import html from "./canvas.html?raw";
 import css from "./canvas.css?raw";
 import js from "./canvas.js?raw";
 
+function zUuid(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+}
 function makeFrame(roadmap: Roadmap) {
   const channel = crypto.randomUUID();
   const nonce = crypto.randomUUID();
@@ -30,14 +34,48 @@ function makeFrame(roadmap: Roadmap) {
 }
 
 export function RoadmapCanvas({
+  projectId,
   name,
   initial,
   onSave,
+  team,
+  teamError,
+  onRetry,
+  assignments,
+  userId,
+  onAck,
+  targetNode,
+  targetCheck,
+  mention,
 }: {
+  projectId: string;
   name: string;
   initial: Roadmap;
   onSave: (roadmap: Roadmap) => Promise<void>;
+  team?: { user_id: string; display_name: string }[];
+  teamError: boolean;
+  onRetry: () => void;
+  assignments?: {
+    id: string;
+    node_id: string;
+    check_id: string;
+    user_id: string;
+    confirmed_at: string | null;
+  }[];
+  userId: string;
+  onAck: (id: string, confirm: boolean) => Promise<void>;
+  targetNode?: string;
+  targetCheck?: string;
+  mention?: string;
 }) {
+  const [accessNode, setAccessNode] = useState<string | null>(null);
+  const ownCardAssignments = assignments?.filter(
+    (a) => a.node_id === accessNode && a.user_id === userId,
+  );
+  const accessAssignment =
+    ownCardAssignments?.find((a) => a.id === mention) ??
+    ownCardAssignments?.find((a) => !a.check_id) ??
+    (ownCardAssignments?.length === 1 ? ownCardAssignments[0] : undefined);
   const frame = useRef<HTMLIFrameElement>(null);
   const surface = useRef<HTMLElement>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
@@ -46,6 +84,7 @@ export function RoadmapCanvas({
   const [colors, setColors] = useState(() => getRoadmapColors(initial));
   const [draft, setDraft] = useState(colors);
   const [frameDocument] = useState(() => makeFrame(initial));
+  const [frameLoad, setFrameLoad] = useState(0);
   const [dirty, setDirty] = useState(false);
   const leaveFullscreen = () => {
     if (document.fullscreenElement === surface.current) {
@@ -85,6 +124,26 @@ export function RoadmapCanvas({
       document.removeEventListener("pointerdown", closeColors);
     };
   }, [expanded]);
+  useEffect(() => {
+    if (frameLoad)
+      frame.current?.contentWindow?.postMessage(
+        { channel: frameDocument.channel, type: "team", team, assignments, userId },
+        "*",
+      );
+  }, [frameLoad, frameDocument, team, assignments, userId]);
+  useEffect(() => {
+    if (frameLoad && targetNode)
+      frame.current?.contentWindow?.postMessage(
+        {
+          channel: frameDocument.channel,
+          type: "focus-card",
+          nodeId: targetNode,
+          checkId: targetCheck,
+          mention,
+        },
+        "*",
+      );
+  }, [frameLoad, frameDocument, targetNode, targetCheck, mention]);
   useBlocker({
     shouldBlockFn: () =>
       dirty && !window.confirm("Sair e descartar as alterações ainda não salvas?"),
@@ -102,6 +161,41 @@ export function RoadmapCanvas({
         data?.channel !== frameDocument.channel
       )
         return;
+      if (
+        data.type === "open-access" &&
+        typeof data.nodeId === "string" &&
+        /^[a-zA-Z0-9_-]{1,100}$/.test(data.nodeId)
+      ) {
+        setAccessNode(data.nodeId);
+        return;
+      }
+      if (data.type === "ack" || data.type === "read-mention") {
+        const confirm = data.type === "ack";
+        if (!zUuid(data.id) || (!confirm && data.id !== mention)) return;
+        try {
+          await onAck(data.id, confirm);
+          if (!disposed && confirm)
+            child.postMessage(
+              {
+                channel: frameDocument.channel,
+                type: "ack-result",
+                message: "Confirmação registrada.",
+              },
+              "*",
+            );
+        } catch {
+          if (!disposed)
+            child.postMessage(
+              {
+                channel: frameDocument.channel,
+                type: "ack-result",
+                message: "Falha ao registrar. Tente novamente.",
+              },
+              "*",
+            );
+        }
+        return;
+      }
       if (data.type === "colors") {
         const result = roadmapColorsSchema.safeParse(data.colors);
         if (result.success) setColors(result.data);
@@ -154,7 +248,7 @@ export function RoadmapCanvas({
       disposed = true;
       window.removeEventListener("message", receive);
     };
-  }, [frameDocument, name, onSave]);
+  }, [frameDocument, name, onSave, onAck, mention]);
   return (
     <section
       ref={surface}
@@ -223,7 +317,22 @@ export function RoadmapCanvas({
           <span className="hidden sm:inline">{expanded ? "Sair da tela cheia" : "Tela cheia"}</span>
         </Button>
       </header>
+      {teamError && (
+        <button className="p-1 text-sm underline" onClick={onRetry}>
+          Falha ao carregar as menções. Tentar novamente
+        </button>
+      )}
+      {accessNode && (
+        <CardAccess
+          project={projectId}
+          node={accessNode}
+          assignment={accessAssignment}
+          onConfirm={(id) => onAck(id, true)}
+          close={() => setAccessNode(null)}
+        />
+      )}
       <iframe
+        onLoad={() => setFrameLoad((load) => load + 1)}
         ref={frame}
         data-unsaved-roadmap={dirty || undefined}
         title={`Roadmap de ${name}`}

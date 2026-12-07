@@ -138,12 +138,91 @@
   <button id="fit">Ver tudo</button>
 </div>
 <div class="tip">
-  Clique no texto do cartão selecionado para escrever · <kbd>⟷</kbd> no canto alarga · arraste o
+  Clique na descrição para escrever ou colar um print · <kbd>⟷</kbd> no canto alarga · arraste o
   <kbd>+</kbd> para ligar · <kbd>Tab</kbd> filho · <kbd>Del</kbd> apaga
 </div>
 <div class="toast" id="toast" role="status"></div>
-<input type="file" id="file" accept="image/*" hidden="" />
+<input type="file" id="file" accept="image/*" multiple hidden="" />
 <div class="lb" id="lb" hidden="" role="dialog" aria-modal="true" aria-label="Print ampliado">
   <div class="lb-top"><button id="lbdel" class="del"></button><button id="lbx">Fechar</button></div>
   <div class="lb-img"><img id="lbimg" alt="Print ampliado" /></div>
 </div>
+
+<dialog id="delegate" aria-labelledby="delegate-title">
+  <div class="delegate-heading">
+    <h2 id="delegate-title">Mencionar responsáveis</h2>
+    <button id="delegate-close" type="button" aria-label="Fechar">×</button>
+  </div>
+  <input
+    id="delegate-search"
+    type="search"
+    aria-label="Buscar pessoa"
+    placeholder="@ Buscar pessoa"
+    autocomplete="off"
+  />
+  <div id="delegate-people"></div>
+</dialog>
+
+<dialog id="card-background-dialog" aria-labelledby="card-background-title">
+  <h2 id="card-background-title">Cor de fundo do cartão</h2>
+  <div class="background-swatches" role="group" aria-label="Cores de fundo">
+    <button type="button" data-swatch="">Padrão do tipo</button>
+    <button
+      type="button"
+      data-swatch="#ffffff"
+      style="--swatch: #ffffff"
+      aria-label="Branco"
+      title="Branco"
+    ></button>
+    <button
+      type="button"
+      data-swatch="#cce5ff"
+      style="--swatch: #cce5ff"
+      aria-label="Azul"
+      title="Azul"
+    ></button>
+    <button
+      type="button"
+      data-swatch="#eadcff"
+      style="--swatch: #eadcff"
+      aria-label="Lilás"
+      title="Lilás"
+    ></button>
+    <button
+      type="button"
+      data-swatch="#ffd9e3"
+      style="--swatch: #ffd9e3"
+      aria-label="Rosa"
+      title="Rosa"
+    ></button>
+    <button
+      type="button"
+      data-swatch="#ffe9af"
+      style="--swatch: #ffe9af"
+      aria-label="Amarelo"
+      title="Amarelo"
+    ></button>
+    <button
+      type="button"
+      data-swatch="#caf1da"
+      style="--swatch: #caf1da"
+      aria-label="Verde"
+      title="Verde"
+    ></button>
+  </div>
+  <label class="custom-background"
+    >Cor personalizada <input id="card-background-picker" type="color"
+  /></label>
+  <output id="card-background-value" for="card-background-picker"></output>
+  <label class="default-background"
+    ><input id="card-background-default" type="checkbox" /> Usar também nos próximos cartões deste
+    projeto</label
+  >
+  <p id="card-background-complete" hidden>
+    O cartão está concluído. A cor escolhida aparece ao reabri-lo.
+  </p>
+  <div class="background-actions">
+    <button type="button" id="card-background-cancel">Cancelar</button>
+    <button type="button" id="card-background-apply">Aplicar</button>
+  </div>
+</dialog>

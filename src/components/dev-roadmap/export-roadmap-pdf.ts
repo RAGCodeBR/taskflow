@@ -47,7 +47,15 @@ export async function exportRoadmapPdf(name: string, map: Roadmap) {
   for (const n of map.nodes) {
     const b = boxes.get(n.id)!;
     const root = n.type === "root";
-    doc.setFillColor(custom ? (root ? colors.accent : "#ffffff") : root ? "#31583c" : "#edf4e9");
+    const defaultFill = root
+      ? custom
+        ? colors.accent
+        : "#31583c"
+      : custom
+        ? "#ffffff"
+        : "#edf4e9";
+    const fill = n.completed ? "#d5f2df" : (n.background ?? defaultFill);
+    doc.setFillColor(fill);
     doc.roundedRect(
       b.x,
       b.y,
@@ -57,7 +65,10 @@ export async function exportRoadmapPdf(name: string, map: Roadmap) {
       Math.min(1, b.h / 4),
       custom ? "FD" : "F",
     );
-    doc.setTextColor(root ? (custom ? accentInk : "#ffffff") : "#202923");
+    const defaultInk = root ? (custom ? accentInk : "#ffffff") : "#202923";
+    doc.setTextColor(
+      n.completed ? "#155638" : n.background ? roadmapInk(n.background) : defaultInk,
+    );
     doc.setFontSize(Math.min(16, b.h * 1.1));
     const lines = doc.splitTextToSize(n.t || "Sem título", b.w * 0.91).slice(0, 2);
     doc.text(lines, b.x + b.w / 2, b.y + b.h * 0.45, { align: "center" });
@@ -85,22 +96,7 @@ export async function exportRoadmapPdf(name: string, map: Roadmap) {
       }
       y += 2;
     };
-    text(n.t || "Sem título", true);
-    if (n.type === "lock") {
-      text("Conteúdo bloqueado");
-      continue;
-    }
-    text(n.d ?? "");
-    text(n.chip ?? "");
-    for (const item of n.items ?? []) text("• " + item);
-    for (const check of n.checks ?? []) text((check.done ? "[x] " : "[ ] ") + check.t);
-    for (const item of n.legend ?? []) {
-      ensure(8);
-      doc.setFillColor(item.c);
-      doc.circle(13, y - 1, 1.2, "F");
-      text(item.t);
-    }
-    for (const src of n.imgs ?? []) {
+    const drawImage = (src: string) => {
       const img = doc.getImageProperties(src);
       const ratio = Math.min(178 / img.width, 135 / img.height);
       const w = img.width * ratio,
@@ -108,7 +104,45 @@ export async function exportRoadmapPdf(name: string, map: Roadmap) {
       ensure(h + 5);
       doc.addImage(src, img.fileType, 16, y, w, h);
       y += h + 5;
+    };
+    const drawInline = (
+      value: string,
+      prints?: { at: number; src: string }[],
+      prefix = "",
+      title = false,
+    ) => {
+      let start = 0;
+      for (const print of prints ?? []) {
+        text(prefix + value.slice(start, print.at), title);
+        drawImage(print.src);
+        prefix = "";
+        start = print.at;
+      }
+      text(prefix + value.slice(start), title);
+    };
+    drawInline(
+      n.t || (n.titlePrints?.length ? "" : "Sem título"),
+      n.type === "lock" ? undefined : n.titlePrints,
+      "",
+      true,
+    );
+    if (n.completed) text("Concluído");
+    if (n.type === "lock") {
+      text("Conteúdo bloqueado");
+      continue;
     }
+    drawInline(n.d ?? "", n.inlinePrints);
+    text(n.chip ?? "");
+    for (const item of n.items ?? []) text("• " + item);
+    for (const check of n.checks ?? [])
+      drawInline(check.t, check.inlinePrints, check.done ? "[x] " : "[ ] ");
+    for (const item of n.legend ?? []) {
+      ensure(8);
+      doc.setFillColor(item.c);
+      doc.circle(13, y - 1, 1.2, "F");
+      text(item.t);
+    }
+    for (const src of n.imgs ?? []) drawImage(src);
     for (const edge of map.edges.filter((e) => e.a === n.id)) {
       text((edge.l ? edge.l + " · " : "Ligação · ") + titles.get(edge.b));
     }

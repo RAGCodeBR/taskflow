@@ -27,6 +27,11 @@ if (D.logo) {
   $("project-logo").src = D.logo;
   $("project-logo").hidden = false;
 }
+let team = [],
+  receipts = new Map(),
+  currentUser = null,
+  mentionTarget = null;
+let pendingFocus = null;
 let sel = null,
   selE = null,
   editing = null,
@@ -35,7 +40,8 @@ let sel = null,
   redo = [],
   changes = 0,
   confirmed = 0,
-  saving = false;
+  saving = false,
+  pendingImageBatches = 0;
 const notify = (message) =>
   parent.postMessage({ ...message, channel: config.channel }, config.parentOrigin);
 const vp = $("vp"),
@@ -52,6 +58,8 @@ function applyProjectColors() {
   notify({ type: "colors", colors });
 }
 let v = { x: 0, y: 0, k: 1 };
+let savedNodes = new Set(D.nodes.map((n) => n.id));
+let savingNodes;
 const N = (id) => D.nodes.find((n) => n.id === id);
 const el = Object.create(null);
 const snapshot = () => {
@@ -67,13 +75,29 @@ const changed = () => {
   syncBtns();
 };
 document.addEventListener("input", (event) => {
-  if (editing && editing.contains(event.target)) changed();
+  if (!editing || !editing.contains(event.target)) return;
+  changed();
+  if (event.isComposing || event.data !== "@" || !$("delegate").showModal) return;
+  const field = editing.dataset.f;
+  const range = getSelection()?.rangeCount && getSelection().getRangeAt(0).cloneRange();
+  if (!range || !range.collapsed || range.startContainer.nodeType !== Node.TEXT_NODE) return;
+  const prefix = range.startContainer.textContent.slice(0, range.startOffset);
+  if (!/(^|\s)@$/.test(prefix)) return;
+  const card = editing.closest(".n");
+  if (!card || !field || !(["t", "d"].includes(field) || field.startsWith("ck."))) return;
+  const node = N(card.dataset.id);
+  const item = field.startsWith("ck.") ? checklistRows(node)[Number(field.slice(3))] : node;
+  if (item) {
+    range.setStart(range.startContainer, range.startOffset - 1);
+    openMention(node, item, range);
+  }
 });
 function syncBtns() {
   $("undo").disabled = !undo.length;
   $("redo").disabled = !redo.length;
   $("save").hidden = false;
-  $("save").disabled = saving || confirmed === changes;
+  $("save").disabled = saving || pendingImageBatches > 0 || confirmed === changes;
+  if (pendingImageBatches) $("state").textContent = "Preparando prints…";
 }
 
 /* numbering: follow seq chain from root, then remaining telas */
@@ -101,12 +125,67 @@ function checklistRows(n) {
   return draftCheck?.cardId === n.id ? [...saved, draftCheck.item] : saved;
 }
 
+function peopleHTML(node, target) {
+  if (!target.assignees?.length) return "";
+  const people = target.assignees.map((id) => {
+    const name = team.find((person) => person.user_id === id)?.display_name ?? "Membro";
+    const row = receipts.get([node.id, target === node ? "" : target.id, id].join("/"));
+    const confirm =
+      row && id === currentUser && !row.confirmed_at
+        ? ` <button class="confirm-mention" data-confirm="${esc(row.id)}">Confirmar</button>`
+        : "";
+    return `<span>@${esc(name)}${row?.confirmed_at ? " ✓ confirmado" : ""}${confirm}</span>`;
+  });
+  return `<div class="assigned-people">${people.join(" · ")}</div>`;
+}
+
+const committedPrintTokens = new Set();
+function inlineImageHTML(src, index) {
+  if (src.startsWith("pending:")) {
+    return `<span data-inline-pending="${esc(src)}" contenteditable="false">Preparando print…</span>`;
+  }
+  return `<img class="inline-print" data-inline-index="${index}" src="${esc(src)}" alt="Print no texto" draggable="false" contenteditable="false">`;
+}
+function inlineTextHTML(text, prints) {
+  if (!prints?.length) return esc(text);
+  let start = 0;
+  let html = "";
+  for (const [index, print] of prints.entries()) {
+    html += esc(text.slice(start, print.at)) + inlineImageHTML(print.src, index);
+    start = print.at;
+  }
+  return html + esc(text.slice(start));
+}
+// innerText conserva as quebras criadas pelo navegador. As marcas temporárias medem
+// a posição das imagens no mesmo texto que será salvo, inclusive com emojis.
+function readInlineField(field) {
+  const separator = crypto.randomUUID();
+  const sources = Array.from(
+    field.querySelectorAll("img.inline-print, [data-inline-pending]"),
+    (el) => {
+      const src = el.dataset.inlinePending ?? el.getAttribute("src");
+      if (el.dataset.inlinePending) committedPrintTokens.add(src);
+      el.replaceWith(document.createTextNode(separator));
+      return src;
+    },
+  );
+  const parts = field.innerText.replace(/\u00a0/g, " ").split(separator);
+  const prints = [];
+  let text = parts[0];
+  for (const [i, src] of sources.entries()) {
+    prints.push({ at: text.length, src });
+    text += parts[i + 1] ?? "";
+  }
+  return { text, prints };
+}
+
 function cardHTML(n, num) {
-  const tx = `<span class="tx" data-f="t" data-ph="Título">${esc(n.t)}</span>`;
+  const tx = `<span class="tx" data-f="t" data-ph="Título">${inlineTextHTML(n.t, n.type === "lock" ? undefined : n.titlePrints)}</span>`;
   let h = "";
   if (n.type === "lock") {
     const has = !!(
       n.d ||
+      n.inlinePrints?.length ||
       (n.items || []).length ||
       (n.checks || []).length ||
       (n.imgs || []).length ||
@@ -115,7 +194,7 @@ function cardHTML(n, num) {
     h = `<h3><span class="pad">${IC.lock}</span>${tx}</h3><div class="lk-note">${has ? "Conteúdo bloqueado" : "Conteúdo ainda não liberado"}</div><div class="ghost"><i style="width:88%"></i><i style="width:64%"></i>${has ? '<i style="width:76%"></i>' : ""}</div>`;
   } else h = `<h3>${n.type === "tela" ? `<span class="num">${num || ""}</span>` : ""}${tx}</h3>`;
   if (n.type !== "lock") {
-    h += `<div class="d" data-f="d" data-ph="Descrição">${esc(n.d || "")}</div>`;
+    h += `<div class="d" data-f="d" data-ph="Descrição">${inlineTextHTML(n.d || "", n.inlinePrints)}</div>`;
     if (n.legend)
       h += `<div class="leg">${n.legend.map((l, i) => `<div><button class="dotc" data-dot="${i}" style="background:${esc(l.c)}" aria-label="Trocar cor"></button><span class="lt" data-f="leg.${i}" data-ph="Situação">${esc(l.t)}</span></div>`).join("")}</div><button class="legadd" data-legadd>+ cor</button>`;
     else
@@ -125,12 +204,15 @@ function cardHTML(n, num) {
       const total = n.checks?.length ?? 0;
       const done = rows.filter((item) => item.done).length;
       const pc = total ? Math.round((done / total) * 100) : 0;
-      h += `<div class="chk"><div class="ck-head"><span>Checklist</span><b>${done}/${total}</b></div><div class="ck-bar"><i style="width:${pc}%"></i></div>${rows.map((c, i) => `<div class="ck${c.done ? " done" : ""}"><button class="box" data-ck="${i}" role="checkbox" aria-checked="${!!c.done}" aria-label="Marcar tarefa">${IC.ok}</button><span class="ckt" data-f="ck.${i}" data-ph="Tarefa">${esc(c.t)}</span><button class="ckx" data-ckx="${i}" aria-label="Remover tarefa">${IC.x}</button></div>`).join("")}<button class="legadd" data-ckadd>+ tarefa</button></div>`;
+      h += `<div class="chk"><div class="ck-head"><span>Checklist</span><b>${done}/${total}</b></div><div class="ck-bar"><i style="width:${pc}%"></i></div>${rows.map((c, i) => `<div class="ck${c.done ? " done" : ""}${pendingFocus?.nodeId === n.id && c.id && pendingFocus.checkId === c.id ? " focus-target" : ""}"><button class="box" data-ck="${i}" role="checkbox" aria-checked="${!!c.done}" aria-label="Marcar tarefa">${IC.ok}</button><div class="check-body"><span class="ckt" data-f="ck.${i}" data-ph="Tarefa">${inlineTextHTML(c.t, c.inlinePrints)}</span>${peopleHTML(n, c)}</div><button class="mention-item" data-assign="${i}" aria-label="Mencionar no item">@</button><button class="ckx" data-ckx="${i}" aria-label="Remover tarefa">${IC.x}</button></div>`).join("")}<button class="legadd" data-ckadd>+ tarefa</button></div>`;
     }
     if (n.imgs && n.imgs.length)
       h += `<div class="shots">${n.imgs.map((src, i) => `<img src="${esc(src)}" data-zoom="${i}" alt="Imagem do cartão" draggable="false">`).join("")}</div>`;
     if (n.type === "root" && n.chip) h += `<span class="chip" data-f="chip">${esc(n.chip)}</span>`;
   }
+  if (n.completed) h = '<div class="completion-label">✓ Concluído</div>' + h;
+  h += peopleHTML(n, n);
+  h += `<div class="card-actions"><button data-complete aria-pressed="${!!n.completed}">${n.completed ? "Reabrir" : "Concluir cartão"}</button><button data-background>Cor de fundo</button>${n.type !== "lock" ? '<button data-print title="Selecione imagens, cole um print ou arraste-o para o cartão">Adicionar print</button>' : ""}<button data-assign="card">@ Mencionar</button><button data-access>Login e senha</button>${n.type !== "lock" && (n.items?.length || !n.checks?.length) ? "<button data-convert>Converter em checklist</button>" : ""}</div>`;
   return h;
 }
 
@@ -158,7 +240,29 @@ function render() {
         d._h = html;
       }
     }
-    d.className = "n t-" + n.type + (sel === n.id ? " sel" : "");
+    d.className =
+      "n t-" + n.type + (n.completed ? " card-complete" : "") + (sel === n.id ? " sel" : "");
+    if (d.dataset.background !== n.background) {
+      if (n.background) {
+        d.dataset.background = n.background;
+        d.style.setProperty("--node-background", n.background);
+        const [r, g, b] = n.background
+          .slice(1)
+          .match(/../g)
+          .map((hex) => {
+            const c = parseInt(hex, 16) / 255;
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          });
+        d.style.setProperty(
+          "--node-ink",
+          0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff",
+        );
+      } else {
+        delete d.dataset.background;
+        d.style.removeProperty("--node-background");
+        d.style.removeProperty("--node-ink");
+      }
+    }
     d.style.transform = `translate(${n.x}px,${n.y}px)`;
     d.style.width = n.w ? n.w + "px" : "";
   });
@@ -460,19 +564,24 @@ function handles() {
 }
 
 /* ops */
-function addNode(x, y, from, side, k) {
-  stopEdit();
-  snapshot();
+function createCard(x, y, title) {
   const n = {
     id: uid(),
     type: "card",
-    t: "",
+    t: title,
     d: "",
     items: [],
     x: Math.round(x),
     y: Math.round(y),
   };
+  if (D.defaultCardBackground) n.background = D.defaultCardBackground;
   D.nodes.push(n);
+  return n;
+}
+function addNode(x, y, from, side, k) {
+  stopEdit();
+  snapshot();
+  const n = createCard(x, y, "");
   if (from) D.edges.push({ a: from, b: n.id, k: k || "br" });
   sel = n.id;
   selE = null;
@@ -510,6 +619,9 @@ function del(id) {
 }
 function startEdit(f, cx, cy) {
   if (!f) return;
+  const card = f.closest(".n");
+  const node = card && N(card.dataset.id);
+  if (f.dataset.f === "t" && node?.type === "lock" && node.titlePrints?.length) return shake(card);
   stopEdit();
   editing = f;
   f.contentEditable = "true";
@@ -566,38 +678,47 @@ function stopEdit(cancel) {
   const n = N(f.closest(".n").dataset.id),
     k = f.dataset.f;
   if (!n) return;
-  let val;
-  if (k === "items")
-    val = f.innerText
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
-  else if (k === "d")
-    val = f.innerText
-      .replace(/\u00a0/g, " ")
-      .replace(/[ \t]+\n/g, "\n")
-      .replace(/^\n+|\s+$/g, "");
-  else val = f.innerText.replace(/\s+/g, " ").trim();
-  if (k.startsWith("ck.")) {
+  if (k === "d" || (k === "t" && n.type !== "lock") || k.startsWith("ck.")) {
+    const isCheck = k.startsWith("ck.");
+    const printKey = k === "t" ? "titlePrints" : "inlinePrints";
     const index = Number(k.slice(3));
-    if (draftCheck?.cardId === n.id) {
-      const { item } = draftCheck;
-      draftCheck = null;
-      if (val) {
-        snapshot();
-        item.t = val;
-        (n.checks ??= []).push(item);
-        changed();
-      }
-    } else if (n.checks?.[index] && (val !== n.checks[index].t || !val)) {
+    const isDraft = isCheck && draftCheck?.cardId === n.id && index === (n.checks?.length ?? 0);
+    const target = !isCheck ? n : isDraft ? draftCheck.item : n.checks?.[index];
+    if (isDraft) draftCheck = null;
+    if (!target) return render();
+    const prop = k === "d" ? "d" : "t";
+    const value = readInlineField(f);
+    const text = value.prints.length
+      ? value.text
+      : k === "d"
+        ? value.text.replace(/[ \t]+\n/g, "\n").replace(/^\n+|\s+$/g, "")
+        : value.text.replace(/\s+/g, " ").trim();
+    const empty = !text && !value.prints.length;
+    if (isDraft && empty) return render();
+    if (
+      isDraft ||
+      (target[prop] ?? "") !== text ||
+      JSON.stringify(target[printKey] ?? []) !== JSON.stringify(value.prints) ||
+      (isCheck && empty)
+    ) {
       snapshot();
-      if (val) n.checks[index].t = val;
-      else n.checks.splice(index, 1);
+      target[prop] = text;
+      if (value.prints.length) target[printKey] = value.prints;
+      else delete target[printKey];
+      if (isDraft) (n.checks ??= []).push(target);
+      else if (isCheck && empty) n.checks.splice(index, 1);
       changed();
     }
     render();
     return;
   }
+  const val =
+    k === "items"
+      ? f.innerText
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : f.innerText.replace(/\s+/g, " ").trim();
   const old =
     k === "items"
       ? n.items || []
@@ -624,7 +745,12 @@ let pinch = null,
 vp.addEventListener("pointerdown", (e) => {
   if (editing && e.target.closest(".ed")) return;
   // Os botões de checklist confirmam a edição no click, quando o alvo já é conhecido.
-  if (e.target.closest("[data-ck], [data-ckx], [data-ckadd]")) return;
+  if (
+    e.target.closest(
+      "[data-ck], [data-ckx], [data-ckadd], [data-assign], [data-complete], [data-background], [data-print], [data-access], [data-convert], [data-confirm]",
+    )
+  )
+    return;
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pts.size === 2) {
     const [a, b] = [...pts.values()];
@@ -672,10 +798,10 @@ vp.addEventListener("pointerdown", (e) => {
       render();
     }
     const n = N(id);
-    const z = e.target.closest("[data-zoom]");
+    const z = e.target.closest("[data-zoom],[data-inline-index]");
     drag = {
       wasSel,
-      field,
+      fieldKey: field?.dataset.f,
       t: "card",
       id,
       sx: e.clientX,
@@ -684,7 +810,10 @@ vp.addEventListener("pointerdown", (e) => {
       oy: n.y,
       m: false,
       snap: JSON.stringify(D),
-      zoom: z ? +z.dataset.zoom : undefined,
+      zoom: z ? Number(z.dataset.zoom ?? z.dataset.inlineIndex) : undefined,
+      inlineField: z?.hasAttribute("data-inline-index")
+        ? z.closest("[data-f]")?.dataset.f
+        : undefined,
     };
   } else if (hit) {
     selE = +hit.dataset.e;
@@ -780,11 +909,11 @@ const up = (e) => {
       undo.push(d.snap);
       redo = [];
       changed();
-    } else if (d.zoom !== undefined) openLB(d.id, d.zoom);
-    else if (d.wasSel) {
-      const f = d.field && d.field.isConnected ? d.field : null;
+    } else if (d.zoom !== undefined) openLB(d.id, d.zoom, d.inlineField);
+    else if (e.type === "pointerup") {
+      const f = d.fieldKey && el[d.id].querySelector(`[data-f="${CSS.escape(d.fieldKey)}"]`);
       if (f && (N(d.id).type !== "lock" || f.dataset.f === "t")) startEdit(f, e.clientX, e.clientY);
-      else if (N(d.id).type === "lock") shake(el[d.id]);
+      else if (d.wasSel && N(d.id).type === "lock") shake(el[d.id]);
     }
   } else if (d.t === "pan" && !d.m) {
     if (sel || selE !== null) {
@@ -833,7 +962,13 @@ vp.addEventListener(
   { passive: false },
 );
 vp.addEventListener("dblclick", (e) => {
-  if (editing || e.target.closest("[data-ck], [data-ckx], [data-ckadd]")) return;
+  if (
+    editing ||
+    e.target.closest(
+      "[data-ck], [data-ckx], [data-ckadd], [data-assign], [data-complete], [data-background], [data-print], [data-access], [data-convert], [data-confirm]",
+    )
+  )
+    return;
   const rs = e.target.closest(".rs");
   if (rs && sel) {
     const n = N(sel);
@@ -876,6 +1011,44 @@ vp.addEventListener("dblclick", (e) => {
   addNode(x - 140, y - 30);
 });
 vp.addEventListener("click", (e) => {
+  const action = e.target.closest(
+    "[data-assign],[data-complete],[data-background],[data-print],[data-access],[data-convert],[data-confirm]",
+  );
+  if (action) {
+    const n = N(action.closest(".n").dataset.id);
+    const target =
+      action.dataset.assign === undefined || action.dataset.assign === "card"
+        ? n
+        : checklistRows(n)[Number(action.dataset.assign)];
+    stopEdit();
+    if (action.hasAttribute("data-print")) {
+      selectPrints(n.id);
+    } else if (action.hasAttribute("data-background")) {
+      openCardBackground(n);
+    } else if (action.hasAttribute("data-access")) {
+      if (!savedNodes.has(n.id))
+        return toast("Salve o novo cartão para cadastrar o login e a senha.");
+      notify({ type: "open-access", nodeId: n.id });
+    } else if (action.hasAttribute("data-confirm")) {
+      notify({ type: "ack", id: action.dataset.confirm });
+    } else if (action.hasAttribute("data-assign")) {
+      if (target !== n && !n.checks?.includes(target))
+        return toast("Escreva o item antes de mencionar alguém.");
+      openMention(n, target);
+    } else {
+      snapshot();
+      if (action.hasAttribute("data-complete")) n.completed = !n.completed;
+      else {
+        const lines = n.items?.length ? n.items : n.t?.trim() ? [n.t] : [];
+        (n.checks ??= []).push(...lines.map((t) => ({ id: crypto.randomUUID(), t, done: false })));
+        n.items = [];
+        if (!lines.length) addCheck(n.id);
+      }
+      changed();
+      render();
+    }
+    return;
+  }
   const dot = e.target.closest(".dotc");
   if (dot) {
     const n = N(dot.closest(".n").dataset.id),
@@ -911,74 +1084,193 @@ vp.addEventListener("click", (e) => {
     startEdit(el[n.id].querySelector(`[data-f="leg.${n.legend.length - 1}"]`));
   }
 });
-function readImg(file) {
-  return new Promise((ok, no) => {
-    const fr = new FileReader();
-    fr.onerror = no;
-    fr.onload = () => {
-      const im = new Image();
-      im.onerror = no;
-      im.onload = () => {
-        const w = Math.min(1100, im.width),
-          h = Math.round((im.height * w) / im.width),
-          c = document.createElement("canvas");
-        c.width = w;
-        c.height = h;
-        const g = c.getContext("2d");
-        g.fillStyle = "#fff";
-        g.fillRect(0, 0, w, h);
-        g.drawImage(im, 0, 0, w, h);
-        ok(c.toDataURL("image/jpeg", 0.8));
-      };
-      im.src = fr.result;
-    };
-    fr.readAsDataURL(file);
-  });
-}
-async function addImg(id, file, at) {
-  if (!file || !/^image\//.test(file.type)) {
-    toast("Esse arquivo não é uma imagem");
-    return;
-  }
-  let src;
+async function readImg(file) {
+  const url = URL.createObjectURL(file);
   try {
-    src = await readImg(file);
-  } catch (e) {
-    toast("Não deu para abrir essa imagem");
-    return;
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, 1920 / image.naturalWidth, 4096 / image.naturalHeight);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    // Mantém o texto dos prints nítido quando o PNG cabe confortavelmente no mapa.
+    if (file.type === "image/png") {
+      const png = canvas.toDataURL("image/png");
+      if (png.startsWith("data:image/png;") && png.length <= 512 * 1024) return png;
+    }
+    const jpeg = canvas.toDataURL("image/jpeg", 0.88);
+    return jpeg.startsWith("data:image/jpeg;") && jpeg.length <= 8_000_000 ? jpeg : null;
+  } finally {
+    URL.revokeObjectURL(url);
   }
-  snapshot();
-  let n = id ? N(id) : null;
-  if (!n) {
-    n = {
-      id: uid(),
-      type: "card",
-      t: "Print",
-      d: "",
-      items: [],
-      x: Math.round(at[0] - 140),
-      y: Math.round(at[1] - 40),
-    };
-    D.nodes.push(n);
-  }
-  (n.imgs = n.imgs || []).push(src);
-  sel = n.id;
-  selE = null;
-  changed();
-  render();
-  toast("Imagem adicionada", IC.ok);
 }
-$("file").addEventListener("change", (e) => {
-  const f = e.target.files[0];
-  if (f) addImg(e.target.dataset.for, f);
-  e.target.value = "";
+function markInlinePaste(field) {
+  const token = "pending:" + crypto.randomUUID();
+  const selection = getSelection();
+  const range = selection.rangeCount ? selection.getRangeAt(0) : document.createRange();
+  if (!selection.rangeCount || !field.contains(range.commonAncestorContainer)) {
+    range.selectNodeContents(field);
+    range.collapse(false);
+  }
+  let replaced = { text: "", prints: [] };
+  if (!range.collapsed) {
+    const copy = document.createElement("div");
+    copy.append(range.cloneContents());
+    if (copy.querySelector("[data-inline-pending]")) return null;
+    copy.style.cssText = "position:fixed;left:-100000px;white-space:pre-wrap";
+    document.body.append(copy);
+    replaced = readInlineField(copy);
+    copy.remove();
+  }
+  range.deleteContents();
+  const marker = range.createContextualFragment(inlineImageHTML(token, 0)).firstChild;
+  range.insertNode(marker);
+  range.setStartAfter(marker);
+  range.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  return { token, replaced };
+}
+function finishInlinePaste({ token, replaced }, sources) {
+  const content = sources.length
+    ? { text: "", prints: sources.map((src) => ({ at: 0, src })) }
+    : replaced;
+  // Se o usuário saiu do campo durante a leitura da imagem, a marca pode estar
+  // no modelo ou no histórico. Resolva a mesma posição também nessas cópias.
+  function resolveField(field, textKey, printKey) {
+    const prints = field[printKey];
+    const index = prints?.findIndex((p) => p.src === token) ?? -1;
+    if (index < 0) return;
+    const at = prints[index].at;
+    const text = field[textKey] ?? "";
+    field[textKey] = text.slice(0, at) + content.text + text.slice(at);
+    const replacement = [...content.prints.map((p) => ({ at: at + p.at, src: p.src }))];
+    for (let j = index + 1; j < prints.length; j++) prints[j].at += content.text.length;
+    prints.splice(index, 1, ...replacement);
+    if (!field[printKey].length) delete field[printKey];
+  }
+  function resolveInMap(map) {
+    for (const node of map.nodes) {
+      resolveField(node, "t", "titlePrints");
+      resolveField(node, "d", "inlinePrints");
+      for (const item of node.checks ?? []) resolveField(item, "t", "inlinePrints");
+    }
+    return map;
+  }
+  const resolveSnapshot = (snap) =>
+    snap.includes(token) ? JSON.stringify(resolveInMap(JSON.parse(snap))) : snap;
+  if (committedPrintTokens.delete(token)) {
+    resolveInMap(D);
+    undo = undo.map(resolveSnapshot);
+    redo = redo.map(resolveSnapshot);
+    if (drag?.snap) drag.snap = resolveSnapshot(drag.snap);
+  }
+  const marker = editing?.querySelector(`[data-inline-pending="${token}"]`);
+  if (marker) {
+    const sel = getSelection();
+    const atCaret =
+      sel.isCollapsed &&
+      sel.anchorNode === marker.parentNode &&
+      sel.anchorNode.childNodes[sel.anchorOffset - 1] === marker;
+    const range = document.createRange();
+    range.selectNode(marker);
+    const fragment = range.createContextualFragment(inlineTextHTML(content.text, content.prints));
+    const last = fragment.lastChild;
+    marker.replaceWith(fragment);
+    if (last && atCaret) {
+      range.setStartAfter(last);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+  }
+  render();
+}
+async function addPrints(id, files, at, inlineField) {
+  if (!files.length) return;
+  if (files.some((file) => !file.type.startsWith("image/")))
+    return toast("Selecione apenas arquivos de imagem.");
+  if (id && N(id)?.type === "lock") return shake(el[id]);
+  const bookmark = inlineField ? markInlinePaste(inlineField) : null;
+  if (inlineField && !bookmark) return toast("Aguarde o print selecionado terminar de carregar.");
+  if (bookmark) changed();
+  else stopEdit();
+  let inlineSources = [];
+  pendingImageBatches++;
+  notify({ type: "dirty" });
+  syncBtns();
+  try {
+    // O banco limita o documento JSON a 16 MiB. Um lote só entra inteiro.
+    const maxBytes = 16 * 1024 * 1024;
+    const sources = [];
+    let bytes = 0;
+    for (const file of files) {
+      const src = await readImg(file);
+      if (!src) return toast("O print é muito grande. Recorte a imagem e tente novamente.");
+      bytes += src.length + 3;
+      if (bytes > maxBytes) break;
+      sources.push(src);
+    }
+    if (bytes + new Blob([JSON.stringify(D)]).size > maxBytes) {
+      return toast(
+        "Os prints excedem o limite de 16 MB do roadmap. Reduza as imagens e tente novamente.",
+      );
+    }
+    if (id && !N(id)) return toast("O cartão foi removido antes de incluir os prints.");
+    if (id && N(id).type === "lock") return toast("Libere o cartão antes de adicionar prints.");
+    if (bookmark) {
+      inlineSources = sources;
+      return;
+    }
+    snapshot();
+    const node = id ? N(id) : createCard(at[0] - 140, at[1] - 40, "Print");
+    (node.imgs ??= []).push(...sources);
+    if (!id && !sel && !editing) sel = node.id;
+    changed();
+    render();
+    toast(sources.length === 1 ? "Print adicionado" : "Prints adicionados", IC.ok);
+  } catch {
+    toast("Não foi possível abrir a imagem. Tente um arquivo PNG, JPG ou WebP.");
+  } finally {
+    if (bookmark) finishInlinePaste(bookmark, inlineSources);
+    pendingImageBatches--;
+    if (!pendingImageBatches) {
+      if (!saving && confirmed === changes) notify({ type: "clean" });
+      $("state").textContent = saving
+        ? "Salvando…"
+        : confirmed === changes
+          ? confirmed
+            ? "Salvo"
+            : ""
+          : "Alterações não salvas";
+    }
+    syncBtns();
+  }
+}
+function selectPrints(id) {
+  $("file").dataset.for = id;
+  $("file").click();
+}
+$("file").addEventListener("change", (event) => {
+  const files = Array.from(event.target.files);
+  void addPrints(event.target.dataset.for, files);
+  event.target.value = "";
 });
 let lbAt = null;
-function openLB(id, i) {
+function openLB(id, i, fieldKey) {
   const n = N(id);
-  if (!n || !n.imgs || !n.imgs[i]) return;
-  lbAt = { id, i };
-  $("lbimg").src = n.imgs[i];
+  if (!n) return;
+  const field = fieldKey?.startsWith("ck.") ? n.checks?.[Number(fieldKey.slice(3))] : n;
+  const collection = fieldKey === "t" ? n.titlePrints : fieldKey ? field?.inlinePrints : n.imgs;
+  const src = fieldKey ? collection?.[i]?.src : collection?.[i];
+  if (!src) return;
+  lbAt = { collection, i };
+  $("lbimg").src = src;
   $("lbdel").innerHTML = IC.trash + "Remover imagem";
   const lb = $("lb");
   lb.hidden = false;
@@ -1000,9 +1292,8 @@ $("lb").addEventListener("click", (e) => {
 });
 $("lbdel").onclick = () => {
   if (!lbAt) return;
-  const n = N(lbAt.id);
   snapshot();
-  n.imgs.splice(lbAt.i, 1);
+  lbAt.collection.splice(lbAt.i, 1);
   changed();
   render();
   closeLB();
@@ -1022,11 +1313,143 @@ vp.addEventListener("dragleave", (e) => {
 vp.addEventListener("drop", (e) => {
   e.preventDefault();
   document.querySelectorAll(".dropimg").forEach((x) => x.classList.remove("dropimg"));
-  const f = e.dataTransfer.files[0];
-  if (!f) return;
+  const files = Array.from(e.dataTransfer.files);
+  if (!files.length) return;
   const c = e.target.closest && e.target.closest(".n");
-  addImg(c ? c.dataset.id : null, f, toWorld(e.clientX, e.clientY));
+  void addPrints(c?.dataset.id, files, toWorld(e.clientX, e.clientY));
 });
+const backgroundDialog = $("card-background-dialog");
+const backgroundPicker = $("card-background-picker");
+const useForNewCards = $("card-background-default");
+function chooseCardBackground(color) {
+  backgroundDialog.dataset.color = color;
+  if (color) backgroundPicker.value = color;
+  $("card-background-value").textContent = color || "Padrão do tipo";
+  backgroundDialog.querySelectorAll("[data-swatch]").forEach((b) => {
+    b.setAttribute("aria-pressed", String(b.dataset.swatch === color));
+  });
+}
+function openCardBackground(node) {
+  backgroundDialog.dataset.node = node.id;
+  backgroundPicker.value = node.background ?? "#ffffff";
+  useForNewCards.checked = false;
+  $("card-background-complete").hidden = !node.completed;
+  chooseCardBackground(node.background ?? "");
+  backgroundDialog.showModal();
+}
+backgroundPicker.oninput = () => chooseCardBackground(backgroundPicker.value);
+backgroundDialog.addEventListener("click", (event) => {
+  const swatch = event.target.closest("[data-swatch]");
+  if (swatch) chooseCardBackground(swatch.dataset.swatch);
+});
+$("card-background-cancel").onclick = () => backgroundDialog.close();
+$("card-background-apply").onclick = () => {
+  const node = N(backgroundDialog.dataset.node);
+  const color = backgroundDialog.dataset.color || undefined;
+  if (
+    node &&
+    (node.background !== color || (useForNewCards.checked && D.defaultCardBackground !== color))
+  ) {
+    snapshot();
+    if (color) node.background = color;
+    else delete node.background;
+    if (useForNewCards.checked) {
+      if (color) D.defaultCardBackground = color;
+      else delete D.defaultCardBackground;
+    }
+    changed();
+    render();
+  }
+  backgroundDialog.close();
+  el[sel]?.querySelector("[data-background]")?.focus();
+};
+
+function renderMentionOptions() {
+  const { target } = mentionTarget;
+  const normalize = (value) =>
+    value
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+  const search = normalize($("delegate-search").value.replace(/^@/, "").trim());
+  const people = team.filter((person) => normalize(person.display_name).includes(search));
+  $("delegate-people").innerHTML =
+    people
+      .map((person) => {
+        const selected = !!target.assignees?.includes(person.user_id);
+        return `<button type="button" data-person="${esc(person.user_id)}" aria-pressed="${selected}">${selected ? "✓ " : ""}${esc(person.display_name)}</button>`;
+      })
+      .join("") || "Nenhuma pessoa encontrada.";
+}
+function openMention(node, target, range) {
+  if (!team.length) return toast("A lista da equipe ainda não está disponível.");
+  mentionTarget = { node, target, range };
+  $("delegate-search").value = "";
+  renderMentionOptions();
+  $("delegate").showModal();
+  $("delegate-search").focus();
+}
+$("delegate-search").oninput = renderMentionOptions;
+$("delegate-close").onclick = () => $("delegate").close();
+$("delegate").onclose = () => {
+  mentionTarget = null;
+};
+$("delegate-people").onclick = (event) => {
+  const person = team.find((p) => p.user_id === event.target.closest("button")?.dataset.person);
+  if (!person || !mentionTarget) return;
+  const { node, target, range } = mentionTarget;
+  const selected = (target.assignees ?? []).includes(person.user_id);
+  snapshot();
+  if (node !== target && !target.id) target.id = crypto.randomUUID();
+  if (range || !selected)
+    target.assignees = [...new Set([...(target.assignees ?? []), person.user_id])];
+  else target.assignees = target.assignees.filter((id) => id !== person.user_id);
+  changed();
+  if (range && editing) {
+    $("delegate").close();
+    editing.focus();
+    range.deleteContents();
+    const name = document.createTextNode("@" + person.display_name + " ");
+    range.insertNode(name);
+    range.setStartAfter(name);
+    range.collapse(true);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  } else {
+    render();
+    renderMentionOptions();
+  }
+};
+function focusMention() {
+  const data = pendingFocus;
+  const n = N(data.nodeId);
+  if (!n) return toast("Este cartão foi removido do projeto.");
+  if (!viewportWidth) return;
+  sel = n.id;
+  selE = null;
+  render();
+  const b = box(n.id);
+  v.k = Math.min(1, (innerWidth - 24) / b.w);
+  v.x = innerWidth / 2 - (b.x + b.w / 2) * v.k;
+  v.y = Math.max(100, innerHeight / 2 - (b.h * v.k) / 2) - b.y * v.k;
+  apply();
+  const index = data.checkId && n.checks?.findIndex((c) => c.id === data.checkId);
+  document.querySelector(".focus-target")?.classList.remove("focus-target");
+  if (data.checkId && index >= 0) {
+    const row = el[n.id].querySelector(`[data-f="ck.${index}"]`)?.closest(".ck");
+    if (row) {
+      row.classList.add("focus-target");
+      const r = row.getBoundingClientRect();
+      v.y += innerHeight / 2 - (r.top + r.height / 2);
+      apply();
+    }
+  }
+  if (data.mention) {
+    notify({ type: "read-mention", id: data.mention });
+    data.mention = null;
+  }
+}
 function addCheck(id) {
   stopEdit();
   const n = N(id);
@@ -1085,8 +1508,7 @@ $("tb").addEventListener("click", (e) => {
   else if (a === "check") addCheck(n.id);
   else if (a === "edit") startEdit(el[n.id].querySelector("[data-f=t]"));
   else if (a === "img") {
-    $("file").dataset.for = n.id;
-    $("file").click();
+    selectPrints(n.id);
   } else if (a === "items") startEdit(el[n.id].querySelector("[data-f=items]"));
   else if (a === "legend") {
     snapshot();
@@ -1127,6 +1549,14 @@ const fitTb = () =>
   });
 
 document.addEventListener("keydown", (e) => {
+  if (backgroundDialog.open) return;
+  if ($("delegate").open) {
+    if (e.key === "Enter" && e.target === $("delegate-search")) {
+      e.preventDefault();
+      $("delegate-people").querySelector("button")?.click();
+    }
+    return;
+  }
   if (e.isComposing || (e.key === "Enter" && e.target.closest("button"))) return;
   if (!$("lb").hidden) {
     if (e.key === "Escape") closeLB();
@@ -1144,7 +1574,7 @@ document.addEventListener("keydown", (e) => {
     ) {
       e.preventDefault();
       const cardId = editing.closest(".n").dataset.id;
-      const hasText = editing.textContent.trim();
+      const hasText = editing.textContent.trim() || editing.querySelector(".inline-print");
       stopEdit();
       if (hasText) addCheck(cardId);
     } else if (e.key === "Enter" && editing.dataset.f === "d" && !(e.metaKey || e.ctrlKey)) {
@@ -1230,16 +1660,28 @@ document.addEventListener("keydown", (e) => {
   }
 });
 document.addEventListener("paste", (e) => {
-  const it = [...(e.clipboardData.items || [])].find((x) => x.type.startsWith("image/"));
-  if (it && !editing) {
+  if (!e.clipboardData || document.querySelector("dialog[open]") || !$("lb").hidden) return;
+  const data = e.clipboardData;
+  let files = Array.from(data.files).filter((file) => file.type.startsWith("image/"));
+  if (!files.length) {
+    files = Array.from(data.items)
+      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+  }
+  if (files.length) {
     e.preventDefault();
-    const [x, y] = toWorld(innerWidth / 2, innerHeight / 2);
-    addImg(sel, it.getAsFile(), [x, y]);
+    const id = editing?.closest(".n")?.dataset.id ?? sel;
+    const key = editing?.dataset.f;
+    const inlineField = key === "d" || key === "t" || key?.startsWith("ck.") ? editing : null;
+    void addPrints(id, files, toWorld(innerWidth / 2, innerHeight / 2), inlineField);
     return;
   }
   if (editing) {
     e.preventDefault();
-    const tx = e.clipboardData.getData("text/plain") || "";
+    const tx = data.getData("text/plain");
+    if (!tx)
+      return toast("O navegador não recebeu texto nem imagem. Copie o print e tente novamente.");
     if (editing.dataset.f === "d") {
       tx.split(/\r?\n/).forEach((l, i) => {
         if (i) document.execCommand("insertLineBreak");
@@ -1304,8 +1746,9 @@ const toast = (m, ic) => {
 };
 $("save").onclick = () => {
   stopEdit();
-  if (saving || changes === confirmed) return;
+  if (saving || pendingImageBatches || changes === confirmed) return;
   saving = true;
+  savingNodes = new Set(D.nodes.map((n) => n.id));
   syncBtns();
   $("state").textContent = "Salvando…";
   notify({ type: "save", changes, roadmap: D });
@@ -1313,6 +1756,21 @@ $("save").onclick = () => {
 addEventListener("message", ({ source, origin, data }) => {
   if (source !== parent || origin !== config.parentOrigin || data?.channel !== config.channel)
     return;
+  if (data.type === "team") {
+    team = data.team ?? [];
+    receipts = new Map(
+      (data.assignments ?? []).map((a) => [[a.node_id, a.check_id, a.user_id].join("/"), a]),
+    );
+    currentUser = data.userId;
+    render();
+    return;
+  }
+  if (data.type === "ack-result") return toast(data.message);
+  if (data.type === "focus-card") {
+    pendingFocus = data;
+    focusMention();
+    return;
+  }
   if (data.type === "set-colors") {
     const { background, accent } = data.colors ?? {};
     if (![background, accent].every((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)))
@@ -1339,8 +1797,9 @@ addEventListener("message", ({ source, origin, data }) => {
   }
   saving = false;
   if (data.ok) {
+    savedNodes = savingNodes ?? savedNodes;
     confirmed = data.changes;
-    if (confirmed === changes) notify({ type: "clean" });
+    if (confirmed === changes && !pendingImageBatches) notify({ type: "clean" });
     $("state").textContent = confirmed === changes ? "Salvo" : "Alterações não salvas";
   } else {
     $("state").textContent = "Alterações não salvas";
@@ -1349,6 +1808,7 @@ addEventListener("message", ({ source, origin, data }) => {
   syncBtns();
 });
 $("pdf").onclick = () => {
+  if (pendingImageBatches) return toast("Aguarde o preparo dos prints para gerar o PDF.");
   stopEdit();
   $("pdf").disabled = true;
   toast("Gerando PDF…");
@@ -1357,7 +1817,11 @@ $("pdf").onclick = () => {
 
 addEventListener("resize", () => {
   if (!innerWidth || !innerHeight) return;
-  if (!viewportWidth) return fit(true);
+  if (!viewportWidth) {
+    fit(true);
+    if (pendingFocus) focusMention();
+    return;
+  }
   v.x += (innerWidth - viewportWidth) / 2;
   v.y += (innerHeight - viewportHeight) / 2;
   viewportWidth = innerWidth;
@@ -1386,4 +1850,5 @@ fit(true);
 settle().then(() => {
   wires();
   fit(true);
+  if (pendingFocus) focusMention();
 });

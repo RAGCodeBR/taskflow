@@ -286,7 +286,7 @@ button {
   opacity: 0.6;
   font-weight: 500;
 }
-.n.sel [data-f] {
+.n [data-f] {
   cursor: text;
   border-radius: 6px;
   transition: background-color 120ms ease;
@@ -1017,4 +1017,218 @@ button {
 }
 .nav #save {
   flex-shrink: 0;
+}
+
+.card-actions,
+.assigned-people {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+.n:not(.sel) .card-actions,
+.n:not(.sel) .mention-item {
+  display: none;
+}
+.card-actions button,
+.mention-item,
+.confirm-mention {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 4px 7px;
+}
+.mention-item {
+  padding: 2px 5px;
+}
+.assigned-people {
+  font-size: 12px;
+  font-weight: 600;
+}
+.assigned-people span {
+  overflow-wrap: anywhere;
+}
+.check-body {
+  flex: 1;
+  min-width: 0;
+}
+.check-body .ckt {
+  display: block;
+}
+.n.card-complete {
+  background: #e1f6e8;
+  color: #123924;
+  border-color: #429568;
+}
+.n.card-complete .d,
+.n.card-complete .ck-head,
+.n.card-complete .ck-head b,
+.n.card-complete .ckt,
+.n.card-complete .its {
+  color: #245439;
+}
+.n.card-complete .box {
+  border-color: #427359;
+}
+.completion-label {
+  font-size: 12px;
+  color: #205e3b;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+#delegate {
+  width: min(340px, 90vw);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px;
+  background: var(--card);
+  color: var(--ink);
+}
+#delegate::backdrop {
+  background: #12172255;
+}
+#delegate .delegate-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#delegate h2 {
+  font-size: 16px;
+  margin: 0;
+}
+#delegate button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 7px;
+}
+#delegate-search {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 10px 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+}
+#delegate-people button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-radius: 8px;
+}
+#delegate-people button:focus-visible,
+#delegate-people button:hover {
+  background: var(--lock);
+}
+.ck.focus-target {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.n[data-background]:not(.card-complete) {
+  background: var(--node-background);
+  color: var(--node-ink);
+  --ink: var(--node-ink);
+  --mut: var(--node-ink);
+  --hero-label: var(--node-ink);
+  --hero-muted: var(--node-ink);
+}
+.n[data-background]:not(.card-complete) .pad {
+  background: transparent;
+}
+.n[data-background].t-root:not(.card-complete) .box {
+  border-color: var(--node-ink);
+}
+#card-background-dialog {
+  box-sizing: border-box;
+  width: min(360px, 94vw);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px;
+  background: var(--card);
+  color: var(--ink);
+}
+#card-background-dialog::backdrop {
+  background: #12172255;
+}
+#card-background-dialog h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.background-swatches,
+.custom-background,
+.default-background,
+.background-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.background-swatches {
+  flex-wrap: wrap;
+}
+#card-background-dialog button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--swatch, var(--card));
+  color: var(--ink);
+  padding: 6px 9px;
+  font: inherit;
+}
+.background-swatches [data-swatch]:not([data-swatch=""]) {
+  width: 30px;
+  height: 30px;
+}
+.background-swatches [aria-pressed="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+.custom-background {
+  justify-content: space-between;
+}
+.custom-background input {
+  width: 48px;
+  height: 32px;
+  padding: 2px;
+}
+#card-background-value {
+  color: var(--mut);
+  font-size: 12px;
+}
+.default-background {
+  align-items: baseline;
+}
+.background-actions {
+  justify-content: flex-end;
+}
+#card-background-dialog #card-background-apply {
+  background: var(--deep2);
+  color: white;
+}
+
+.inline-print {
+  display: inline-block;
+  max-width: 100%;
+  max-height: 240px;
+  width: auto;
+  height: auto;
+  vertical-align: middle;
+  object-fit: contain;
+  border-radius: 6px;
+  cursor: zoom-in;
+}
+.ckt:has(.inline-print),
+.ckt:has([data-inline-pending]) {
+  white-space: pre-wrap;
+}
+.ed .inline-print {
+  cursor: text;
 }

@@ -6,6 +6,14 @@ const image = z
   .string()
   .max(8000000)
   .regex(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/);
+const inlinePrints = z
+  .array(z.object({ at: z.number().int().nonnegative(), src: image }))
+  .optional();
+function validPrintPositions(value: string, prints: z.infer<typeof inlinePrints>) {
+  return (
+    !prints || prints.every((p, i) => p.at <= value.length && (!i || p.at >= prints[i - 1].at))
+  );
+}
 const hexColor = z.string().regex(/^#[0-9a-f]{6}$/i);
 export const roadmapColorsSchema = z.object({ background: hexColor, accent: hexColor });
 export type RoadmapColors = z.infer<typeof roadmapColorsSchema>;
@@ -27,29 +35,61 @@ export function roadmapInk(hex: string) {
   return r * 0.2126 + g * 0.7152 + b * 0.0722 > 0.179 ? "#000000" : "#ffffff";
 }
 
+const assignees = z
+  .array(z.string().uuid())
+  .max(100)
+  .refine((ids) => new Set(ids).size === ids.length);
+const check = z
+  .object({
+    id: id.optional(),
+    t: text,
+    done: z.boolean(),
+    inlinePrints,
+    assignees: assignees.optional(),
+  })
+  .refine((item) => validPrintPositions(item.t, item.inlinePrints))
+  .refine((item) => !item.assignees?.length || !!item.id);
 const kind = z.enum(["root", "card", "tela", "nota", "lock"]);
 const coordinate = z.number().finite().min(-10000000).max(10000000);
-const node = z.object({
-  id,
-  type: kind,
-  t: text,
-  d: text.optional(),
-  chip: text.optional(),
-  x: coordinate,
-  y: coordinate,
-  w: z.number().positive().max(5000).optional(),
-  was: kind.optional(),
-  items: z.array(text).optional(),
-  checks: z.array(z.object({ t: text, done: z.boolean() })).optional(),
-  legend: z.array(z.object({ c: z.string().regex(/^#[0-9a-f]{6}$/i), t: text })).optional(),
-  imgs: z.array(image).optional(),
-});
+const node = z
+  .object({
+    id,
+    type: kind,
+    t: text,
+    d: text.optional(),
+    inlinePrints,
+    titlePrints: inlinePrints,
+    chip: text.optional(),
+    x: coordinate,
+    y: coordinate,
+    w: z.number().positive().max(5000).optional(),
+    was: kind.optional(),
+    items: z.array(text).optional(),
+    background: hexColor.optional(),
+    completed: z.boolean().optional(),
+    assignees: assignees.optional(),
+    checks: z
+      .array(check)
+      .refine((items) => {
+        const ids = items.flatMap((item) => (item.id ? [item.id] : []));
+        return new Set(ids).size === ids.length;
+      })
+      .optional(),
+    legend: z.array(z.object({ c: z.string().regex(/^#[0-9a-f]{6}$/i), t: text })).optional(),
+    imgs: z.array(image).optional(),
+  })
+  .refine(
+    (n) =>
+      validPrintPositions(n.d ?? "", n.inlinePrints) && validPrintPositions(n.t, n.titlePrints),
+  );
 export const roadmapSchema = z
   .object({
     v: z.literal(1),
+    teamVersion: z.literal(1).optional(),
     dir: z.enum(["v", "h"]),
     logo: image.optional(),
     colors: roadmapColorsSchema.optional(),
+    defaultCardBackground: hexColor.optional(),
     nodes: z.array(node).min(1).max(2000),
     edges: z
       .array(z.object({ a: id, b: id, k: z.enum(["seq", "br", "rel"]), l: text.optional() }))

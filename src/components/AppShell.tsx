@@ -30,6 +30,7 @@ import {
   Network,
 } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { DevMentionBell } from "@/components/dev-roadmap/DevMentionBell";
 import { NotificationBell } from "@/components/NotificationBell";
 import { UpdateCenter } from "@/components/UpdateCenter";
 import { RecurringMeetingReminderPopup } from "@/components/RecurringMeetingReminderPopup";
@@ -327,6 +328,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Link>
             </Button>
           )}
+          {mobileViewport && canOpenDev && user && activeWorkspace && <DevMentionBell key={user.id + activeWorkspace.id} userId={user.id} workspace={activeWorkspace.id} />}
           {mobileViewport && <NotificationBell key={`${user?.id}:${activeWorkspace?.id}`} mobile />}
         </div>
       </div>
@@ -472,6 +474,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Link>
             </Button>
           )}
+          {!mobileViewport && canOpenDev && user && activeWorkspace && <DevMentionBell key={user.id + activeWorkspace.id} userId={user.id} workspace={activeWorkspace.id} />}
           {!mobileViewport && <NotificationBell key={`${user?.id}:${activeWorkspace?.id}`} />}
         </div>
         {children}
