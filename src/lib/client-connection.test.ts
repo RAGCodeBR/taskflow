@@ -3,6 +3,7 @@ import {
   canOpenClientConnection,
   connectionTasks,
   overlayConnectionMessages,
+  connectionUnreadSummary,
 } from "./client-connection";
 import type { OfflineOperation } from "./offline-sync";
 import type { Task } from "@/hooks/use-data";
@@ -19,6 +20,19 @@ const queued = (patch: Partial<OfflineOperation>): OfflineOperation => ({
 });
 
 describe("Conexão da Consultoria", () => {
+  it("counts messages in navigation and groups bell alerts by unread client without mutating the cache", () => {
+    const rows = [
+      { client_id: "a", unread_count: 3, last_message_at: "2026-12-08T10:00:00Z" },
+      { client_id: "read", unread_count: 0, last_message_at: "2026-12-08T12:00:00Z" },
+      { client_id: "b", unread_count: 2, last_message_at: "2026-12-08T11:00:00Z" },
+    ];
+    const result = connectionUnreadSummary(rows);
+    expect(result.total).toBe(5);
+    expect(result.clients.map((row) => row.client_id)).toEqual(["b", "a"]);
+    expect(rows.map((row) => row.client_id)).toEqual(["a", "read", "b"]);
+    expect(connectionUnreadSummary()).toEqual({ clients: [], total: 0 });
+    expect(connectionUnreadSummary(rows.map((row) => ({ ...row, unread_count: 0 }))).total).toBe(0);
+  });
   it("merges offline replies and edits only into their own client conversation", () => {
     const message = {
       id: "a",

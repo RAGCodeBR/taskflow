@@ -2,6 +2,16 @@ import { taskClientIds } from "./task-clients";
 import type { Task } from "@/hooks/use-data";
 import type { OfflineOperation } from "./offline-sync";
 
+/** One alert per client; the navigation counter counts messages, not clients. */
+export function connectionUnreadSummary<
+  T extends { client_id: string; unread_count: number; last_message_at: string },
+>(rows: readonly T[] = []) {
+  const clients = rows
+    .filter((row) => Number(row.unread_count) > 0)
+    .sort((a, b) => b.last_message_at.localeCompare(a.last_message_at));
+  return { clients, total: clients.reduce((total, row) => total + Number(row.unread_count), 0) };
+}
+
 /** Keep unsent client messages visible while the server catches up after reconnecting. */
 export function overlayConnectionMessages<
   T extends { id: string; task_id: string; body: string; created_at: string },

@@ -1882,6 +1882,17 @@ function MobileTasksPushPreview() {
 }
 
 const UPDATE_PREVIEWS: Record<UpdatePreviewKind, () => ReactNode> = {
+  "connection-notifications": () => <PreviewGrid label="Prévia dos avisos de mensagens da Conexão no menu e no sino">
+    <div className="rounded-xl border bg-background p-4 text-xs">
+      <div className="flex items-center justify-between rounded-lg bg-primary/5 p-2 font-semibold"><span>Conexão</span><span className="rounded-full bg-primary px-2 py-0.5 text-primary-foreground">3</span></div>
+      <p className="mt-3 text-muted-foreground">Mensagens não lidas das conversas em que você participa</p>
+      <p className="mt-2 text-muted-foreground">Participação ao enviar uma mensagem ou receber uma menção com @.</p>
+    </div>
+    <div className="overflow-hidden rounded-xl border bg-background text-xs">
+      <div className="flex items-center gap-2 border-b p-3 font-semibold"><Bell className="h-4 w-4" /> Notificações <span className="ml-auto rounded-full bg-destructive px-2 py-0.5 text-destructive-foreground">1</span></div>
+      <div className="flex gap-2 bg-primary/5 p-3"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary/10 font-semibold">CE</span><div><p className="text-[10px] text-primary">Conexão · 3 mensagens não lidas</p><p className="font-semibold">Cliente Exemplo</p><p className="mt-1 text-muted-foreground">Podemos revisar o planejamento?</p></div></div>
+    </div>
+  </PreviewGrid>,
   "client-connection": () => <PreviewGrid label="Prévia da Conexão por cliente na Consultoria">
     <div className="rounded-xl border bg-background p-3 text-xs">
       <p className="font-semibold">Conexão · Consultoria</p>

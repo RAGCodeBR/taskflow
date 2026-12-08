@@ -45,6 +45,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useMuralUnreadCount } from "@/hooks/use-mural-unread";
+import { useClientConnectionRealtime, useClientConnectionSummary } from "@/hooks/use-client-connection";
+import { connectionUnreadSummary } from "@/lib/client-connection";
 import { useMuralLaunchDigest } from "@/hooks/use-mural-launch-digest";
 import { useMuralRealtime } from "@/hooks/use-mural-realtime";
 import {
@@ -113,6 +115,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   useMuralRealtime();
   const conversationsUnread = useTaskConversationsUnread();
   useTaskConversationRealtime();
+  const connectionSummary = useClientConnectionSummary();
+  const connectionUnread = connectionUnreadSummary(connectionSummary.data).total;
+  useClientConnectionRealtime();
   const canAccessDeliveries = hasPermission("portal_entregas") || hasPermission("portal");
   const canAccessFinance = hasPermission("portal_financeiro") || hasPermission("portal");
   const { data: hasInvitedMeeting = false } = useHasInvitedMeeting();
@@ -217,7 +222,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link
                 key={n.to}
                 to={n.to}
-                className={`flex items-center rounded-full transition-[width,gap,padding,background-color,color] duration-300 motion-reduce:transition-none ${
+                aria-label={n.to === "/conexao" && connectionUnread > 0 ? `Conexão, ${connectionUnread} mensagens não lidas` : n.label}
+                className={`relative flex items-center rounded-full transition-[width,gap,padding,background-color,color] duration-300 motion-reduce:transition-none ${
                   sidebarOpen ? "w-full gap-3 px-3 py-2 text-sm" : "mx-auto h-10 w-10 justify-center gap-0 p-1 text-sm"
                 } ${
                   Active
@@ -240,6 +246,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {n.to === "/mural" && muralUnreadCount > 0 && (
                   <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
                     {muralUnreadCount > 99 ? "99+" : muralUnreadCount}
+                  </span>
+                )}
+                {n.to === "/conexao" && connectionUnread > 0 && (
+                  <span aria-hidden="true" className={sidebarOpen ? "ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground" : "absolute right-1 top-1 h-2 w-2 rounded-full bg-primary ring-2 ring-background"}>
+                    {sidebarOpen ? (connectionUnread > 99 ? "99+" : connectionUnread) : null}
                   </span>
                 )}
                 {n.to === "/conversations" && conversationsUnread > 0 && (
@@ -389,6 +400,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                       <Icon className="h-4 w-4" />
                     </span>
                     {n.label}
+                    {n.to === "/conexao" && connectionUnread > 0 && (
+                      <span aria-label={`${connectionUnread} mensagens não lidas`} className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                        {connectionUnread > 99 ? "99+" : connectionUnread}
+                      </span>
+                    )}
                     {n.to === "/mural" && muralUnreadCount > 0 && (
                       <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
                         {muralUnreadCount > 99 ? "99+" : muralUnreadCount}

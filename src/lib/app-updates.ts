@@ -2,6 +2,7 @@ import { canManageMarketingAccess } from "./environment-access";
 
 export type UpdateWorkspace = "marketing" | "consultoria";
 export type UpdatePreviewKind =
+  | "connection-notifications"
   | "client-connection"
   | "task-list-completed-history"
   | "mobile-tasks-push"
@@ -89,6 +90,20 @@ export type AppUpdate = {
 // Keep newest first. The first visible entry determines the update notice and
 // acknowledgement key, so a release is registered once, not in several screens.
 export const APP_UPDATES: readonly AppUpdate[] = [
+  {
+    id: "conexao-notificacoes-2026-12-08",
+    title: "Mensagens da Conexão no menu e no sino",
+    date: "2026-12-08",
+    preview: "connection-notifications",
+    audience: "all",
+    workspaces: ["consultoria"],
+    details: [
+      "O menu Conexão mostra o total de mensagens não lidas. Quando recolhido, uma bolinha indica novas mensagens.",
+      "O sino reúne as mensagens pendentes por cliente, com foto e prévia. Clique para abrir diretamente a conversa; menções continuam separadas.",
+      "Os indicadores acompanham novas mensagens e leituras em tempo real. Abrir o sino não marca conversas como lidas, e suas próprias mensagens não geram pendências para você.",
+      "Apenas quem enviou uma mensagem ou foi mencionado com @ participa dos avisos daquele cliente. Abrir a conversa não inclui a pessoa; quem já participou é identificado pelo histórico existente.",
+    ],
+  },
   {
     id: "manutencao-2026-12-03",
     title: "Correção de bugs e erros",

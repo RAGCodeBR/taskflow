@@ -11,6 +11,9 @@ import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { isOffline } from "@/lib/offline-sync";
 import { isStandaloneApp, setAppBadge } from "@/lib/push-subscription";
+import { useClientConnectionSummary } from "@/hooks/use-client-connection";
+import { connectionUnreadSummary } from "@/lib/client-connection";
+import { ConnectionNotificationItem } from "@/components/ConnectionNotificationItem";
 
 interface Notification {
   id: string;
@@ -46,6 +49,8 @@ export function NotificationBell({ mobile = false }: { mobile?: boolean } = {}) 
   const generation = useRef(0);
   const [items, setItems] = useState<Notification[]>([]);
   const [open, setOpen] = useState(false);
+  const connectionSummary = useClientConnectionSummary();
+  const connectionAlerts = connectionUnreadSummary(connectionSummary.data).clients;
 
   const load = async () => {
     if (!user || isOffline()) return;
@@ -104,7 +109,8 @@ export function NotificationBell({ mobile = false }: { mobile?: boolean } = {}) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, activeWorkspace?.id]);
 
-  const unread = items.filter((n) => !n.is_read).length;
+  const unreadNotices = items.filter((n) => !n.is_read).length;
+  const unread = unreadNotices + connectionAlerts.length;
 
   // Número no ícone do app instalado no celular. No computador nada muda.
   useEffect(() => {
@@ -158,7 +164,7 @@ export function NotificationBell({ mobile = false }: { mobile?: boolean } = {}) 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button size="icon" variant="ghost" className="relative h-9 w-9" title="Notificações">
+        <Button size="icon" variant="ghost" className="relative h-9 w-9" title="Notificações" aria-label={unread ? `Notificações, ${unread} não lidas` : "Notificações"}>
           <Bell className="h-5 w-5" />
           {unread > 0 && (
             <span className="absolute -top-0.5 -right-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
@@ -167,7 +173,7 @@ export function NotificationBell({ mobile = false }: { mobile?: boolean } = {}) 
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-96 p-0">
+      <PopoverContent align="end" className="w-96 max-w-[calc(100vw-1rem)] p-0">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <div>
             <p className="text-sm font-semibold">Notificações</p>
@@ -175,13 +181,30 @@ export function NotificationBell({ mobile = false }: { mobile?: boolean } = {}) 
               {unread > 0 ? `${unread} não lidas` : "Tudo em dia"}
             </p>
           </div>
-          <Button size="sm" variant="ghost" disabled={unread === 0} onClick={markAllRead}>
+          <Button size="sm" variant="ghost" disabled={unreadNotices === 0} onClick={markAllRead} title="Marca os avisos como lidos. Mensagens da Conexão são lidas ao abrir a conversa.">
             <Check className="mr-1 h-3.5 w-3.5" />
-            Marcar todas
+            Marcar avisos
           </Button>
         </div>
         <div className="max-h-[420px] overflow-y-auto">
-          {items.length === 0 && (
+          {connectionSummary.canRead && connectionSummary.isError && (
+            <div className="border-b px-4 py-3 text-xs text-muted-foreground" role="status">
+              Não foi possível verificar novas mensagens da Conexão.
+              <Button size="sm" variant="link" className="h-auto px-1 py-0" onClick={() => void connectionSummary.refetch()}>Tentar novamente</Button>
+            </div>
+          )}
+          {connectionAlerts.length > 0 && (
+            <div aria-label="Novas mensagens em Conexão">
+              <p className="border-b px-4 py-2 text-xs text-muted-foreground">Abra a conversa para ler as mensagens.</p>
+              {connectionAlerts.map((summary) => (
+                <ConnectionNotificationItem key={summary.client_id} summary={summary} onOpen={() => {
+                  setOpen(false);
+                  void navigate({ to: "/conexao", search: { client: summary.client_id } });
+                }} />
+              ))}
+            </div>
+          )}
+          {items.length === 0 && connectionAlerts.length === 0 && (
             <p className="px-4 py-8 text-center text-sm text-muted-foreground">Sem notificações</p>
           )}
           {items.map((n) => (

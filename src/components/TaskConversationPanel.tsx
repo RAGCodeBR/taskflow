@@ -1423,6 +1423,11 @@ export function TaskConversationPanel({
         })}
       </div>
 
+      {clientId && (
+        <p className="border-t px-3 py-2 text-[11px] text-muted-foreground">
+          Recebem avisos apenas as pessoas que enviaram mensagens ou foram mencionadas com @ nesta conversa.
+        </p>
+      )}
       <ParticipantsLastSeen participants={participants} />
 
       {readOnly ? (

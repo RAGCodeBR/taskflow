@@ -4,6 +4,89 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import type { ConversationParticipant } from "@/hooks/use-conversation-receipts";
+import { canOpenClientConnection } from "@/lib/client-connection";
+
+export interface ConnectionSummary {
+  client_id: string;
+  unread_count: number;
+  last_message_at: string;
+}
+
+export function useClientConnectionSummary() {
+  const { user, activeWorkspace, isClient, hasPermission } = useAuth();
+  const enabled =
+    !!user && canOpenClientConnection(activeWorkspace?.slug, isClient, hasPermission("clients"));
+  const query = useQuery({
+    queryKey: ["client-connection", activeWorkspace?.id, user?.id, "summary"],
+    enabled,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+    queryFn: async (): Promise<ConnectionSummary[]> => {
+      const { data, error } = await (supabase as any).rpc("client_connection_summary");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  return { ...query, canRead: enabled, data: enabled ? query.data : undefined };
+}
+
+/** One global subscription keeps navigation, bell and client list in sync. */
+export function useClientConnectionRealtime() {
+  const { user, activeWorkspace, isClient, hasPermission } = useAuth();
+  const qc = useQueryClient();
+  const enabled =
+    !!user && canOpenClientConnection(activeWorkspace?.slug, isClient, hasPermission("clients"));
+  useEffect(() => {
+    if (!enabled) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        void qc.invalidateQueries({ queryKey: ["client-connection"] });
+        void qc.invalidateQueries({ queryKey: ["connection-notification"] });
+        void qc.invalidateQueries({ queryKey: ["client-connection-participants"] });
+      }, 100);
+    };
+    const channel = supabase
+      .channel(`connection-alerts:${activeWorkspace?.id}:${user?.id}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "client_connection_messages" },
+        refresh,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "client_connection_members",
+          filter: `user_id=eq.${user?.id}`,
+        },
+        refresh,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "client_connection_reads",
+          filter: `user_id=eq.${user?.id}`,
+        },
+        refresh,
+      )
+      .subscribe((status: string) => {
+        if (status === "SUBSCRIBED") refresh();
+      });
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      void supabase.removeChannel(channel);
+    };
+  }, [enabled, activeWorkspace?.id, user?.id, qc]);
+}
 
 export function useClientConnectionParticipants(clientId?: string) {
   const { user, activeWorkspace } = useAuth();
@@ -51,19 +134,9 @@ export interface ConnectionMessage {
 }
 export function useClientConnection(clientId: string | null) {
   const { user, activeWorkspace } = useAuth();
-  const qc = useQueryClient();
   const enabled = !!user && activeWorkspace?.slug === "consultoria";
   const key = ["client-connection", activeWorkspace?.id, user?.id];
-  const summary = useQuery({
-    queryKey: [...key, "summary"],
-    enabled,
-    refetchInterval: 30000,
-    queryFn: async () => {
-      const { data, error } = await (supabase as any).rpc("client_connection_summary");
-      if (error) throw error;
-      return (data ?? []) as { client_id: string; unread_count: number; last_message_at: string }[];
-    },
-  });
+  const summary = useClientConnectionSummary();
   const messages = useInfiniteQuery({
     queryKey: [...key, clientId],
     enabled: enabled && !!clientId,
@@ -82,21 +155,5 @@ export function useClientConnection(clientId: string | null) {
     getNextPageParam: (last, pages) => (last.length === 50 ? pages.length * 50 : undefined),
     refetchInterval: 30000,
   });
-  useEffect(() => {
-    if (!enabled) return;
-    const channel = supabase
-      .channel(`client-connection:${activeWorkspace?.id}:${user?.id}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "client_connection_messages" },
-        () => {
-          void qc.invalidateQueries({ queryKey: ["client-connection"] });
-        },
-      )
-      .subscribe();
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [enabled, activeWorkspace?.id, user?.id, qc]);
   return { summary, messages };
 }
