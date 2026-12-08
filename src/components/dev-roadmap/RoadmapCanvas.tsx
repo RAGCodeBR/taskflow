@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Maximize, Minimize, Palette } from "lucide-react";
 import { Link, useBlocker } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { CardPanel, type OpenCardPanel } from "./CardPanel";
 import { CardAccess } from "./CardAccess";
 import { RoadmapColorFields } from "./RoadmapColorFields";
 import {
@@ -35,6 +38,7 @@ function makeFrame(roadmap: Roadmap) {
 
 export function RoadmapCanvas({
   projectId,
+  workspace,
   name,
   initial,
   onSave,
@@ -49,6 +53,7 @@ export function RoadmapCanvas({
   mention,
 }: {
   projectId: string;
+  workspace: string;
   name: string;
   initial: Roadmap;
   onSave: (roadmap: Roadmap) => Promise<void>;
@@ -68,6 +73,25 @@ export function RoadmapCanvas({
   targetCheck?: string;
   mention?: string;
 }) {
+  const [panel, setPanel] = useState<OpenCardPanel | null>(null);
+  const files = useQuery({
+    queryKey: ["dev_roadmaps", userId, workspace, "files", projectId],
+    refetchInterval: panel?.panel === "files" ? 30000 : false,
+    queryFn: async () => {
+      const rows = [];
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await supabase
+          .rpc("dev_roadmap_files", { target_project: projectId })
+          .order("object_key")
+          .range(offset, offset + 499);
+        if (error) throw error;
+        rows.push(...data);
+        if (data.length < 500) return rows;
+      }
+    },
+  });
+  const refreshFiles = files.refetch;
+  const detachedFiles = (files.data ?? []).filter((f) => !f.attached);
   const [accessNode, setAccessNode] = useState<string | null>(null);
   const ownCardAssignments = assignments?.filter(
     (a) => a.node_id === accessNode && a.user_id === userId,
@@ -144,6 +168,15 @@ export function RoadmapCanvas({
         "*",
       );
   }, [frameLoad, frameDocument, targetNode, targetCheck, mention]);
+  useEffect(() => {
+    if (!frameLoad || !files.data) return;
+    const counts: Record<string, number> = Object.create(null);
+    for (const file of files.data) counts[file.node_id] = (counts[file.node_id] ?? 0) + 1;
+    frame.current?.contentWindow?.postMessage(
+      { channel: frameDocument.channel, type: "file-counts", counts },
+      "*",
+    );
+  }, [files.data, frameLoad, frameDocument]);
   useBlocker({
     shouldBlockFn: () =>
       dirty && !window.confirm("Sair e descartar as alterações ainda não salvas?"),
@@ -161,6 +194,19 @@ export function RoadmapCanvas({
         data?.channel !== frameDocument.channel
       )
         return;
+      if (
+        data.type === "open-card-panel" &&
+        (data.panel === "tasks" || data.panel === "files") &&
+        typeof data.nodeId === "string" &&
+        /^[a-zA-Z0-9_-]{1,100}$/.test(data.nodeId)
+      ) {
+        setPanel({
+          nodeId: data.nodeId,
+          title: typeof data.title === "string" ? data.title : "",
+          panel: data.panel,
+        });
+        return;
+      }
       if (
         data.type === "open-access" &&
         typeof data.nodeId === "string" &&
@@ -227,6 +273,7 @@ export function RoadmapCanvas({
           await exportRoadmapPdf(name, parsed.data);
         } else {
           await onSave(parsed.data);
+          void refreshFiles();
         }
       } catch (error) {
         message = error instanceof Error ? error.message : "Falha ao salvar. Tente novamente.";
@@ -248,7 +295,7 @@ export function RoadmapCanvas({
       disposed = true;
       window.removeEventListener("message", receive);
     };
-  }, [frameDocument, name, onSave, onAck, mention]);
+  }, [frameDocument, name, onSave, onAck, mention, refreshFiles]);
   return (
     <section
       ref={surface}
@@ -269,6 +316,22 @@ export function RoadmapCanvas({
         <h1 className="min-w-0 flex-1 truncate font-semibold" title={name}>
           {name}
         </h1>
+        <Link
+          to="/dev"
+          search={{ aba: "tarefas" }}
+          className="shrink-0 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted"
+        >
+          Tarefas
+        </Link>
+        {detachedFiles.length > 0 && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setPanel({ nodeId: "", title: "", panel: "detached-files" })}
+          >
+            Arquivos de balões removidos ({detachedFiles.length})
+          </Button>
+        )}
         <details ref={colorMenu} className="relative shrink-0">
           <summary
             onClick={() => {
@@ -321,6 +384,24 @@ export function RoadmapCanvas({
         <button className="p-1 text-sm underline" onClick={onRetry}>
           Falha ao carregar as menções. Tentar novamente
         </button>
+      )}
+      {panel && (
+        <CardPanel
+          key={panel.panel + panel.nodeId}
+          target={panel}
+          project={projectId}
+          workspace={workspace}
+          userId={userId}
+          files={
+            panel.panel === "detached-files"
+              ? detachedFiles
+              : (files.data ?? []).filter((f) => f.node_id === panel.nodeId)
+          }
+          loading={files.isPending}
+          failed={files.isError}
+          refresh={files.refetch}
+          close={() => setPanel(null)}
+        />
       )}
       {accessNode && (
         <CardAccess

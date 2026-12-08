@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      dev_roadmap_tasks: {
+        Row: { id: string; project_id: string; node_id: string | null; title: string; assigned_to: string; done: boolean; created_at: string }
+        Insert: { id?: string; project_id: string; node_id: string; title: string; assigned_to: string }
+        Update: { done?: boolean }
+        Relationships: [{ foreignKeyName: "dev_roadmap_tasks_project_id_fkey"; columns: ["project_id"]; isOneToOne: false; referencedRelation: "dev_roadmap_projects"; referencedColumns: ["id"] }]
+      }
       dev_roadmap_assignments: {
         Row: { id: string; project_id: string; node_id: string; check_id: string; user_id: string; read_at: string | null; confirmed_at: string | null; created_at: string }
         Insert: never
@@ -1453,6 +1459,7 @@ export type Database = {
     Functions: {
       dev_read_card_access: { Args: {target_project:string;target_node:string}; Returns: Json }
       dev_save_card_access: { Args: {target_project:string;target_node:string;expected_revision:number;login_name:string;login_password:string}; Returns: number }
+      dev_roadmap_files: { Args: { target_project: string }; Returns: { node_id: string; object_key: string; file_name: string; size_bytes: number; attached: boolean }[] }
       dev_roadmap_team: { Args: { target_workspace: string }; Returns: { user_id: string; display_name: string }[] }
       dev_roadmap_ack: { Args: { assignment_id: string; confirm_work: boolean }; Returns: boolean }
       can_use_dev_roadmaps: { Args: { target_workspace: string }; Returns: boolean }

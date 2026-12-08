@@ -114,3 +114,11 @@ export function emptyRoadmap(name: string, colors = neutralRoadmapColors): Roadm
     edges: [],
   };
 }
+
+export type RoadmapFile = {
+  node_id: string;
+  object_key: string;
+  file_name: string;
+  size_bytes: number;
+  attached: boolean;
+};

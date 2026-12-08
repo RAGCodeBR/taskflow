@@ -17,10 +17,17 @@ import { useDevRoadmapAccess } from "@/hooks/use-dev-roadmap-access";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
+import { DevTasks } from "@/components/dev-roadmap/DevTasks";
 import { RoadmapColorFields } from "@/components/dev-roadmap/RoadmapColorFields";
 import { emptyRoadmap, neutralRoadmapColors, roadmapSchema, type Roadmap } from "@/lib/dev-roadmap";
 
-type DevSearch = { projeto?: string; cartao?: string; item?: string; mencao?: string };
+type DevSearch = {
+  aba?: "tarefas";
+  projeto?: string;
+  cartao?: string;
+  item?: string;
+  mencao?: string;
+};
 const targetId = z
   .string()
   .regex(/^[a-zA-Z0-9_-]{1,100}$/)
@@ -30,6 +37,7 @@ const Canvas = lazy(() =>
 );
 export const Route = createFileRoute("/_app/dev")({
   validateSearch: (input: Record<string, unknown>): DevSearch => ({
+    aba: input.aba === "tarefas" ? "tarefas" : undefined,
     cartao: targetId.parse(input.cartao) || undefined,
     item: targetId.parse(input.item) || undefined,
     mencao: z.string().uuid().catch("").parse(input.mencao) || undefined,
@@ -69,7 +77,8 @@ function DevPage() {
 }
 
 function Projects({ userId, workspace }: { userId: string; workspace: string }) {
-  const { projeto } = Route.useSearch();
+  const { projeto, aba } = Route.useSearch();
+  const showTasks = !projeto && aba === "tarefas";
   const navigate = useNavigate({ from: "/dev" });
   const cache = useQueryClient();
   const listKey = ["dev_roadmaps", userId, workspace];
@@ -80,7 +89,7 @@ function Projects({ userId, workspace }: { userId: string; workspace: string }) 
   const [error, setError] = useState("");
   const list = useQuery({
     queryKey: [...listKey, "list"],
-    enabled: !projeto,
+    enabled: !projeto && !showTasks,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("dev_roadmap_projects")
@@ -151,56 +160,78 @@ function Projects({ userId, workspace }: { userId: string; workspace: string }) 
               Roadmaps de desenvolvimento por projeto.
             </p>
           </div>
-          <Dialog
-            open={creating}
-            onOpenChange={(v) => {
-              if (!saving) {
-                setCreating(v);
-                if (!v) {
-                  setName("");
-                  setColors(neutralRoadmapColors);
+          {!showTasks && (
+            <Dialog
+              open={creating}
+              onOpenChange={(v) => {
+                if (!saving) {
+                  setCreating(v);
+                  if (!v) {
+                    setName("");
+                    setColors(neutralRoadmapColors);
+                  }
+                  setError("");
                 }
-                setError("");
-              }
-            }}
-          >
-            <DialogTrigger asChild>
-              <Button>
-                <Plus size={16} />
-                Novo projeto
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Novo projeto</DialogTitle>
-              </DialogHeader>
-              <form onSubmit={create} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="dev-project-name">Nome do projeto</Label>
-                  <Input
-                    id="dev-project-name"
-                    required
-                    maxLength={120}
-                    autoFocus
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </div>
-                <RoadmapColorFields colors={colors} onChange={setColors} />
-                {error && (
-                  <p role="alert" className="text-sm text-destructive">
-                    {error}
-                  </p>
-                )}
-                <Button type="submit" disabled={saving || !name.trim()}>
-                  {saving ? "Criando…" : "Criar projeto"}
+              }}
+            >
+              <DialogTrigger asChild>
+                <Button>
+                  <Plus size={16} />
+                  Novo projeto
                 </Button>
-              </form>
-            </DialogContent>
-          </Dialog>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Novo projeto</DialogTitle>
+                </DialogHeader>
+                <form onSubmit={create} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="dev-project-name">Nome do projeto</Label>
+                    <Input
+                      id="dev-project-name"
+                      required
+                      maxLength={120}
+                      autoFocus
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                    />
+                  </div>
+                  <RoadmapColorFields colors={colors} onChange={setColors} />
+                  {error && (
+                    <p role="alert" className="text-sm text-destructive">
+                      {error}
+                    </p>
+                  )}
+                  <Button type="submit" disabled={saving || !name.trim()}>
+                    {saving ? "Criando…" : "Criar projeto"}
+                  </Button>
+                </form>
+              </DialogContent>
+            </Dialog>
+          )}
         </header>
       )}
-      {query.isPending ? (
+      {!projeto && (
+        <nav className="flex gap-2" aria-label="Visualização do Dev">
+          <Button asChild variant={showTasks ? "outline" : "default"} size="sm">
+            <Link to="/dev" search={{}} aria-current={!showTasks ? "page" : undefined}>
+              Projetos
+            </Link>
+          </Button>
+          <Button asChild variant={showTasks ? "default" : "outline"} size="sm">
+            <Link
+              to="/dev"
+              search={{ aba: "tarefas" }}
+              aria-current={showTasks ? "page" : undefined}
+            >
+              Tarefas
+            </Link>
+          </Button>
+        </nav>
+      )}
+      {showTasks ? (
+        <DevTasks workspace={workspace} userId={userId} />
+      ) : query.isPending ? (
         <p role="status" className="flex items-center gap-2 p-4 text-muted-foreground">
           <LoaderCircle className="size-4 animate-spin" />
           Carregando…
@@ -355,6 +386,7 @@ function ProjectEditor({
     <Suspense fallback={<p role="status">Abrindo mapa…</p>}>
       <Canvas
         projectId={project.id}
+        workspace={workspace}
         name={project.name}
         initial={project.roadmap}
         onSave={save}

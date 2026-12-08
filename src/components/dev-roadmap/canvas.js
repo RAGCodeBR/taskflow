@@ -20,7 +20,7 @@ const esc = (s) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
 const $ = (id) => document.getElementById(id);
-const uid = () => "n" + Math.random().toString(36).slice(2, 8);
+const uid = () => crypto.randomUUID();
 const config = JSON.parse(document.getElementById("config").textContent);
 let D = config.roadmap;
 if (D.logo) {
@@ -60,6 +60,8 @@ function applyProjectColors() {
 let v = { x: 0, y: 0, k: 1 };
 let savedNodes = new Set(D.nodes.map((n) => n.id));
 let savingNodes;
+let openAfterSave = null;
+let fileCounts = {};
 const N = (id) => D.nodes.find((n) => n.id === id);
 const el = Object.create(null);
 const snapshot = () => {
@@ -212,7 +214,7 @@ function cardHTML(n, num) {
   }
   if (n.completed) h = '<div class="completion-label">✓ Concluído</div>' + h;
   h += peopleHTML(n, n);
-  h += `<div class="card-actions"><button data-complete aria-pressed="${!!n.completed}">${n.completed ? "Reabrir" : "Concluir cartão"}</button><button data-background>Cor de fundo</button>${n.type !== "lock" ? '<button data-print title="Selecione imagens, cole um print ou arraste-o para o cartão">Adicionar print</button>' : ""}<button data-assign="card">@ Mencionar</button><button data-access>Login e senha</button>${n.type !== "lock" && (n.items?.length || !n.checks?.length) ? "<button data-convert>Converter em checklist</button>" : ""}</div>`;
+  h += `<div class="card-actions"><button data-complete aria-pressed="${!!n.completed}">${n.completed ? "Reabrir" : "Concluir cartão"}</button><button data-background>Cor de fundo</button>${n.type !== "lock" ? '<button data-print title="Selecione imagens, cole um print ou arraste-o para o cartão">Adicionar print</button>' : ""}<button data-panel="files">${savedNodes.has(n.id) ? "Arquivos" : "Salvar e anexar arquivos"}${fileCounts[n.id] ? " (" + fileCounts[n.id] + ")" : ""}</button><button data-panel="tasks">${savedNodes.has(n.id) ? "Delegar tarefa" : "Salvar e delegar tarefa"}</button><button data-assign="card">@ Mencionar</button><button data-access>Login e senha</button>${n.type !== "lock" && (n.items?.length || !n.checks?.length) ? "<button data-convert>Converter em checklist</button>" : ""}</div>`;
   return h;
 }
 
@@ -747,7 +749,7 @@ vp.addEventListener("pointerdown", (e) => {
   // Os botões de checklist confirmam a edição no click, quando o alvo já é conhecido.
   if (
     e.target.closest(
-      "[data-ck], [data-ckx], [data-ckadd], [data-assign], [data-complete], [data-background], [data-print], [data-access], [data-convert], [data-confirm]",
+      "[data-ck], [data-ckx], [data-ckadd], [data-assign], [data-complete], [data-background], [data-panel], [data-print], [data-access], [data-convert], [data-confirm]",
     )
   )
     return;
@@ -965,7 +967,7 @@ vp.addEventListener("dblclick", (e) => {
   if (
     editing ||
     e.target.closest(
-      "[data-ck], [data-ckx], [data-ckadd], [data-assign], [data-complete], [data-background], [data-print], [data-access], [data-convert], [data-confirm]",
+      "[data-ck], [data-ckx], [data-ckadd], [data-assign], [data-complete], [data-background], [data-panel], [data-print], [data-access], [data-convert], [data-confirm]",
     )
   )
     return;
@@ -1012,7 +1014,7 @@ vp.addEventListener("dblclick", (e) => {
 });
 vp.addEventListener("click", (e) => {
   const action = e.target.closest(
-    "[data-assign],[data-complete],[data-background],[data-print],[data-access],[data-convert],[data-confirm]",
+    "[data-assign],[data-complete],[data-background],[data-panel],[data-print],[data-access],[data-convert],[data-confirm]",
   );
   if (action) {
     const n = N(action.closest(".n").dataset.id);
@@ -1021,6 +1023,20 @@ vp.addEventListener("click", (e) => {
         ? n
         : checklistRows(n)[Number(action.dataset.assign)];
     stopEdit();
+    if (action.dataset.panel) {
+      const request = {
+        type: "open-card-panel",
+        panel: action.dataset.panel,
+        nodeId: n.id,
+        title: n.t,
+      };
+      if (savedNodes.has(n.id)) return notify(request);
+      if (saving || pendingImageBatches)
+        return toast("Aguarde o salvamento ou o preparo dos prints.");
+      openAfterSave = request;
+      $("save").click();
+      return;
+    }
     if (action.hasAttribute("data-print")) {
       selectPrints(n.id);
     } else if (action.hasAttribute("data-background")) {
@@ -1756,6 +1772,11 @@ $("save").onclick = () => {
 addEventListener("message", ({ source, origin, data }) => {
   if (source !== parent || origin !== config.parentOrigin || data?.channel !== config.channel)
     return;
+  if (data.type === "file-counts") {
+    fileCounts = data.counts;
+    render();
+    return;
+  }
   if (data.type === "team") {
     team = data.team ?? [];
     receipts = new Map(
@@ -1798,6 +1819,8 @@ addEventListener("message", ({ source, origin, data }) => {
   saving = false;
   if (data.ok) {
     savedNodes = savingNodes ?? savedNodes;
+    if (openAfterSave && N(openAfterSave.nodeId)) notify(openAfterSave);
+    render();
     confirmed = data.changes;
     if (confirmed === changes && !pendingImageBatches) notify({ type: "clean" });
     $("state").textContent = confirmed === changes ? "Salvo" : "Alterações não salvas";
@@ -1805,6 +1828,7 @@ addEventListener("message", ({ source, origin, data }) => {
     $("state").textContent = "Alterações não salvas";
     toast(data.message);
   }
+  openAfterSave = null;
   syncBtns();
 });
 $("pdf").onclick = () => {
