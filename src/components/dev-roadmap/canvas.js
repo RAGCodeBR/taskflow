@@ -381,6 +381,13 @@ function fit(focusRoot = false) {
   if (!Number.isFinite(k) || k <= 0) return;
   viewportWidth = innerWidth;
   viewportHeight = innerHeight;
+  if (focusRoot && k < 0.75 && config.localDraft && innerWidth >= 768) {
+    // Mostra as duas colunas a partir da primeira etapa, mantendo o texto legível.
+    v.k = Math.min(1, (innerWidth - pad * 2) / (c - a));
+    v.x = (innerWidth - (c - a) * v.k) / 2 - a * v.k;
+    v.y = top + 10 - b * v.k;
+    return apply();
+  }
   if (focusRoot && k < 0.75) {
     const r = box("root");
     v.k = Math.min(1, (innerWidth - pad * 2) / r.w);

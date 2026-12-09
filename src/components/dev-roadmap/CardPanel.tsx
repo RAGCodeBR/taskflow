@@ -11,6 +11,7 @@ export type OpenCardPanel = {
 };
 export function CardPanel({
   target,
+  readOnly,
   project,
   workspace,
   userId,
@@ -21,6 +22,7 @@ export function CardPanel({
   close,
 }: {
   target: OpenCardPanel;
+  readOnly?: boolean;
   project: string;
   workspace: string;
   userId: string;
@@ -69,6 +71,7 @@ export function CardPanel({
           failed={failed}
           refresh={refresh}
           onBusy={setBusy}
+          readOnly={readOnly}
         />
       ) : (
         <DevTasks
@@ -76,6 +79,7 @@ export function CardPanel({
           userId={userId}
           card={{ project, node: target.nodeId }}
           onBusy={setBusy}
+          readOnly={readOnly}
         />
       )}
     </dialog>

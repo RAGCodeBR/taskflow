@@ -8,6 +8,7 @@ export const roadmapFileBucket = "dev-roadmap-files";
 
 export function CardFiles({
   project,
+  readOnly,
   node,
   files,
   loading,
@@ -16,6 +17,7 @@ export function CardFiles({
   onBusy,
 }: {
   project: string;
+  readOnly?: boolean;
   node?: string;
   files: RoadmapFile[];
   loading: boolean;
@@ -33,7 +35,7 @@ export function CardFiles({
     onBusy(value);
   }
   async function upload(batch: File[]) {
-    if (!node || !batch.length || working.current) return;
+    if (readOnly || !node || !batch.length || working.current) return;
     lock(true);
     const problems: string[] = [];
     try {
@@ -64,6 +66,7 @@ export function CardFiles({
   }
   async function act(file: RoadmapFile, remove: boolean) {
     if (
+      (readOnly && remove) ||
       working.current ||
       (remove && !window.confirm("Remover " + file.file_name + " deste balão?"))
     )
@@ -100,7 +103,7 @@ export function CardFiles({
   }
   return (
     <div className="space-y-3">
-      {node && (
+      {node && !readOnly && (
         <>
           <input
             ref={picker}
@@ -144,15 +147,17 @@ export function CardFiles({
               >
                 <Download size={16} /> Baixar
               </Button>
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label={"Remover " + file.file_name}
-                disabled={busy}
-                onClick={() => void act(file, true)}
-              >
-                <Trash2 size={16} />
-              </Button>
+              {!readOnly && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={"Remover " + file.file_name}
+                  disabled={busy}
+                  onClick={() => void act(file, true)}
+                >
+                  <Trash2 size={16} />
+                </Button>
+              )}
             </li>
           ))}
         </ul>

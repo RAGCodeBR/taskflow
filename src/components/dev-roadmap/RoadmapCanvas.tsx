@@ -20,11 +20,12 @@ import js from "./canvas.js?raw";
 function zUuid(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 }
-function makeFrame(roadmap: Roadmap) {
+function makeFrame(roadmap: Roadmap, localDraft: boolean) {
   const channel = crypto.randomUUID();
   const nonce = crypto.randomUUID();
   const config = JSON.stringify({
     roadmap,
+    localDraft,
     channel,
     parentOrigin: window.location.origin,
     defaultColors: getRoadmapColors({ logo: roadmap.logo }),
@@ -38,6 +39,7 @@ function makeFrame(roadmap: Roadmap) {
 
 export function RoadmapCanvas({
   projectId,
+  localDraft = false,
   workspace,
   name,
   initial,
@@ -53,6 +55,7 @@ export function RoadmapCanvas({
   mention,
 }: {
   projectId: string;
+  localDraft?: boolean;
   workspace: string;
   name: string;
   initial: Roadmap;
@@ -107,7 +110,7 @@ export function RoadmapCanvas({
   const [expanded, setExpanded] = useState(false);
   const [colors, setColors] = useState(() => getRoadmapColors(initial));
   const [draft, setDraft] = useState(colors);
-  const [frameDocument] = useState(() => makeFrame(initial));
+  const [frameDocument] = useState(() => makeFrame(initial, localDraft));
   const [frameLoad, setFrameLoad] = useState(0);
   const [dirty, setDirty] = useState(false);
   const leaveFullscreen = () => {
@@ -216,6 +219,18 @@ export function RoadmapCanvas({
         return;
       }
       if (data.type === "ack" || data.type === "read-mention") {
+        if (localDraft) {
+          if (data.type === "ack")
+            child.postMessage(
+              {
+                channel: frameDocument.channel,
+                type: "ack-result",
+                message: "A confirmação pertence ao projeto compartilhado.",
+              },
+              "*",
+            );
+          return;
+        }
         const confirm = data.type === "ack";
         if (!zUuid(data.id) || (!confirm && data.id !== mention)) return;
         try {
@@ -295,7 +310,7 @@ export function RoadmapCanvas({
       disposed = true;
       window.removeEventListener("message", receive);
     };
-  }, [frameDocument, name, onSave, onAck, mention, refreshFiles]);
+  }, [frameDocument, name, onSave, onAck, mention, refreshFiles, localDraft]);
   return (
     <section
       ref={surface}
@@ -315,6 +330,7 @@ export function RoadmapCanvas({
         </Link>
         <h1 className="min-w-0 flex-1 truncate font-semibold" title={name}>
           {name}
+          {localDraft ? " · Rascunho local" : ""}
         </h1>
         <Link
           to="/dev"
@@ -389,6 +405,7 @@ export function RoadmapCanvas({
         <CardPanel
           key={panel.panel + panel.nodeId}
           target={panel}
+          readOnly={localDraft}
           project={projectId}
           workspace={workspace}
           userId={userId}
@@ -408,6 +425,7 @@ export function RoadmapCanvas({
           project={projectId}
           node={accessNode}
           assignment={accessAssignment}
+          readOnly={localDraft}
           onConfirm={(id) => onAck(id, true)}
           close={() => setAccessNode(null)}
         />

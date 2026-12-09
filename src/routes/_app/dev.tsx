@@ -76,6 +76,23 @@ function DevPage() {
   );
 }
 
+async function localRoadmapRequest(id: string, options?: RequestInit) {
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) throw new Error("Entre no TaskFlow para acessar o rascunho local.");
+  const response = await fetch("/api/local-roadmaps/" + id, {
+    ...options,
+    cache: "no-store",
+    headers: { ...options?.headers, Authorization: "Bearer " + data.session.access_token },
+  });
+  if (!response.ok)
+    throw new Error(
+      response.status === 409
+        ? "O rascunho mudou em outra aba. Reabra o projeto."
+        : "Falha ao acessar o rascunho neste Mac.",
+    );
+  return response;
+}
+
 function Projects({ userId, workspace }: { userId: string; workspace: string }) {
   const { projeto, aba } = Route.useSearch();
   const showTasks = !projeto && aba === "tarefas";
@@ -112,7 +129,16 @@ function Projects({ userId, workspace }: { userId: string; workspace: string }) 
         .eq("id", projeto!)
         .maybeSingle();
       if (error) throw error;
-      return data ? { ...data, roadmap: roadmapSchema.parse(data.roadmap) } : null;
+      if (!data) return null;
+      if (import.meta.env.DEV && ["127.0.0.1", "localhost"].includes(window.location.hostname)) {
+        const local = await localRoadmapRequest(data.id);
+        if (local.status !== 204) {
+          const tag = local.headers.get("ETag");
+          if (!tag) throw new Error("Rascunho local indisponível.");
+          return { ...data, roadmap: roadmapSchema.parse(await local.json()), localTag: tag };
+        }
+      }
+      return { ...data, roadmap: roadmapSchema.parse(data.roadmap), localTag: undefined };
     },
   });
   const create = async (event: FormEvent) => {
@@ -251,7 +277,7 @@ function Projects({ userId, workspace }: { userId: string; workspace: string }) 
       ) : projeto ? (
         project.data ? (
           <ProjectEditor
-            key={project.data.id}
+            key={project.data.id + (project.data.localTag ? ":local" : "")}
             workspace={workspace}
             userId={userId}
             project={project.data}
@@ -304,7 +330,7 @@ function ProjectEditor({
 }: {
   workspace: string;
   userId: string;
-  project: { id: string; name: string; roadmap: Roadmap; revision: number };
+  project: { id: string; name: string; roadmap: Roadmap; revision: number; localTag?: string };
 }) {
   const { cartao, item, mencao } = Route.useSearch();
   const team = useQuery({
@@ -336,10 +362,22 @@ function ProjectEditor({
       }
     },
   });
+  const localTag = useRef(project.localTag);
   const revision = useRef(project.revision);
   const cache = useQueryClient();
   const save = useCallback(
     async (roadmap: Roadmap) => {
+      if (localTag.current) {
+        const response = await localRoadmapRequest(project.id, {
+          method: "PUT",
+          headers: { "If-Match": localTag.current, "Content-Type": "application/json" },
+          body: JSON.stringify(roadmap),
+        });
+        const tag = response.headers.get("ETag");
+        if (!tag) throw new Error("Salvamento local não confirmado.");
+        localTag.current = tag;
+        return;
+      }
       const { data, error, status } = await supabase
         .from("dev_roadmap_projects")
         .update({ roadmap: { ...roadmap, teamVersion: 1 } })
@@ -388,6 +426,7 @@ function ProjectEditor({
         projectId={project.id}
         workspace={workspace}
         name={project.name}
+        localDraft={Boolean(project.localTag)}
         initial={project.roadmap}
         onSave={save}
         team={team.data}

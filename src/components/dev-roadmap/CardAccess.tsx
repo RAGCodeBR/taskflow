@@ -10,12 +10,14 @@ const stored = z
 
 export function CardAccess({
   project,
+  readOnly,
   node,
   assignment,
   onConfirm,
   close,
 }: {
   project: string;
+  readOnly?: boolean;
   node: string;
   assignment?: { id: string; confirmed_at: string | null };
   onConfirm: (id: string) => Promise<void>;
@@ -72,7 +74,7 @@ export function CardAccess({
         className="mt-4 space-y-3"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (revision === null || saving) return;
+          if (readOnly || revision === null || saving) return;
           setSaving(true);
           setError("");
           try {
@@ -100,6 +102,7 @@ export function CardAccess({
               Login
               <Input
                 autoComplete="off"
+                readOnly={readOnly}
                 required
                 maxLength={500}
                 value={login}
@@ -111,6 +114,7 @@ export function CardAccess({
               <Input
                 type={visible ? "text" : "password"}
                 autoComplete="new-password"
+                readOnly={readOnly}
                 required
                 maxLength={4096}
                 value={password}
@@ -127,7 +131,8 @@ export function CardAccess({
             </button>
           </>
         )}
-        {Boolean(revision) &&
+        {!readOnly &&
+          Boolean(revision) &&
           assignment &&
           (assignment.confirmed_at ? (
             <p role="status" className="text-sm text-emerald-700">
@@ -162,9 +167,11 @@ export function CardAccess({
           <Button variant="outline" type="button" disabled={saving} onClick={close}>
             Fechar
           </Button>
-          <Button disabled={revision === null || saving || !login.trim() || !password}>
-            {saving ? "Salvando…" : "Salvar acesso"}
-          </Button>
+          {!readOnly && (
+            <Button disabled={revision === null || saving || !login.trim() || !password}>
+              {saving ? "Salvando…" : "Salvar acesso"}
+            </Button>
+          )}
         </div>
       </form>
     </dialog>

@@ -9,6 +9,7 @@ import type { NitroConfig } from "nitro/types";
 import { VitePWA } from "vite-plugin-pwa";
 import { readFileSync } from "node:fs";
 import { deflateSync, inflateSync } from "node:zlib";
+import { devRoadmapDrafts } from "./scripts/dev-roadmap-drafts";
 import { appUpdatesPlugin } from "./scripts/app-updates-plugin";
 
 function crc32(data: Buffer) {
@@ -82,6 +83,7 @@ const nitroConfig = {
 export default defineConfig({
   plugins: [
     timbradoImagePlugin,
+    devRoadmapDrafts(),
     appUpdatesPlugin(),
     VitePWA({
       outDir: ".vercel/output/static",

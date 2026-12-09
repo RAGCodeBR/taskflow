@@ -11,11 +11,12 @@ type Task = Tables<"dev_roadmap_tasks"> & { dev_roadmap_projects: { name: string
 type Props = {
   workspace: string;
   userId: string;
+  readOnly?: boolean;
   card?: { project: string; node: string };
   onBusy?: (busy: boolean) => void;
 };
 
-export function DevTasks({ workspace, userId, card, onBusy }: Props) {
+export function DevTasks({ workspace, userId, card, onBusy, readOnly }: Props) {
   const cache = useQueryClient();
   const [person, setPerson] = useState(userId);
   const [title, setTitle] = useState("");
@@ -68,7 +69,7 @@ export function DevTasks({ workspace, userId, card, onBusy }: Props) {
   async function create(event: FormEvent) {
     event.preventDefault();
     const name = title.trim();
-    if (!card || !name || !assignee || working.current) return;
+    if (readOnly || !card || !name || !assignee || working.current) return;
     lock(true);
     setMessage("");
     const key = JSON.stringify([card.project, card.node, name, assignee]);
@@ -102,7 +103,7 @@ export function DevTasks({ workspace, userId, card, onBusy }: Props) {
     }
   }
   async function toggle(task: Task) {
-    if (working.current) return;
+    if (readOnly || working.current) return;
     lock(true);
     setMessage("");
     try {
@@ -127,7 +128,7 @@ export function DevTasks({ workspace, userId, card, onBusy }: Props) {
           Tentar carregar a equipe
         </Button>
       )}
-      {card ? (
+      {card && readOnly ? null : card ? (
         <form className="space-y-3" onSubmit={create}>
           <label className="block space-y-1 text-sm">
             <span>Tarefa</span>
@@ -194,7 +195,7 @@ export function DevTasks({ workspace, userId, card, onBusy }: Props) {
               <input
                 type="checkbox"
                 checked={t.done}
-                disabled={busy}
+                disabled={busy || readOnly}
                 aria-label={(t.done ? "Reabrir " : "Concluir ") + t.title}
                 onChange={() => void toggle(t)}
                 className="mt-1 size-4"
